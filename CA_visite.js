@@ -185,22 +185,23 @@ async function ouvrirFicheVisite(id, pourSession) {
 
   const f = $('#form-visite');
   const evaluer = () => {
-    const manques = [];
-    POINTS_VISITE.forEach(g => g.points.forEach(([k, l]) => { if (!pts[k] && !pts[k + '_nc']) manques.push(l); }));
-    if (!cats.length) manques.push('Au moins une catégorie visée');
+    const manques = []; let tot = 0;
+    POINTS_VISITE.forEach(g => g.points.forEach(([k, l]) => { tot++; if (!pts[k] && !pts[k + '_nc']) manques.push(l); }));
+    tot++; if (!cats.length) manques.push('Au moins une catégorie visée');
     cats.forEach(c => {
       const ex = exigenceCategorie(c.referentiel_code, c.categorie_code), cle = c.referentiel_code + '|' + c.categorie_code;
       if (ex.surface) {
-        const m = Number(surf[cle]);
+        tot++; const m = Number(surf[cle]);
         const etat = $(`[data-surf-etat="${cle}"]`, f);
         if (etat) etat.textContent = surf[cle] === undefined || surf[cle] === '' ? '' : (m >= ex.surface ? ' ✔ suffisante' : ' ⚠ insuffisante');
         if (!(m >= ex.surface)) manques.push(`Surface ${cle} (≥ ${ex.surface} m²)`);
       }
-      ex.lignes.forEach((l, i) => { if (!pts['cat:' + cle + ':' + i]) manques.push(`${cle} : ${l}`); });
+      ex.lignes.forEach((l, i) => { tot++; if (!pts['cat:' + cle + ':' + i]) manques.push(`${cle} : ${l}`); });
     });
-    if (!(visite.fichiers || []).length && !(f.pieces?.files?.length)) manques.push('Au moins une pièce justificative');
+    tot += 2; if (!(visite.fichiers || []).length && !(f.pieces?.files?.length)) manques.push('Au moins une pièce justificative');
     if (!f.contact_client.value.trim()) manques.push('Personne rencontrée chez le client');
-    $('#bilan-visite').innerHTML = manques.length ? `⚠ ${manques.length} point(s) restent à valider pour déclarer le site conforme.` : '✔ Tous les points sont validés : le site pourra être déclaré conforme à l’enregistrement.';
+    $('#bilan-visite').className = 'bilan-visite ' + (manques.length ? 'ko' : 'ok');
+    $('#bilan-visite').innerHTML = manques.length ? `<b>${tot - manques.length} / ${tot} validés</b> — ⚠ ${manques.length} point(s) restent à valider pour déclarer le site conforme.` : `<b>${tot} / ${tot} validés</b> — ✔ le site pourra être déclaré conforme à l’enregistrement.`;
     return manques.length === 0;
   };
   const brancher = zone => {

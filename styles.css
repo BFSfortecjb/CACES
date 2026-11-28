@@ -919,3 +919,9 @@ mark { background: #ffe58a; padding: 0 1px; border-radius: 2px; }
 #grille-inrs-ecran .gi-barre { display: flex; gap: 1rem; align-items: center; padding: .6rem 1rem; background: #f2f4f8; border-bottom: 1px solid #ccd; }
 #grille-inrs-ecran .gi-barre b { flex: 1; }
 #grille-inrs-ecran iframe { flex: 1; width: 100%; border: 0; }
+
+/* Visite préalable : retour visible quand on coche un point + bilan toujours affiché en bas de la fenêtre */
+.adeq-ligne.ok { background: #e8f5ec; border-left: 4px solid #1c8a3c; padding-left: 6px; }
+.adeq-ligne.ok label > span::before { content: '✔ '; color: #1c8a3c; font-weight: 700; }
+#form-visite .bilan-visite { position: sticky; bottom: 0; z-index: 3; margin: 8px 0 0; padding: 8px 10px; background: #fff7e0; border: 1px solid #e0a800; border-radius: 6px; font-size: 14px; }
+#form-visite .bilan-visite.ok { background: #e8f5ec; border-color: #1c8a3c; color: #1c5d2e; }
