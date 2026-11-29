@@ -33,8 +33,8 @@ async function groupePlanPrevention() {
     const { data } = await sb.from('visites_prealables').select('points').eq('id', S.session.visite_id).maybeSingle();
     const l = data && data.points && data.points._pdp; if (!l) return [];
     const pts = [];
-    (l.phases || []).forEach((r, i) => r.t && pts.push(['pdp_ph' + i, `[${r.q}] ${r.t}`, null]));
-    (l.instr || []).forEach((r, i) => r.t && pts.push(['pdp_in' + i, `[${r.q}] ${r.t}`, null]));
+    (l.phases || []).forEach((r, i) => r.t && !r.nc && pts.push(['pdp_ph' + i, `[${r.q}] ${r.t}`, null]));
+    (l.instr || []).forEach((r, i) => r.t && !r.nc && pts.push(['pdp_in' + i, `[${r.q}] ${r.t}`, null]));
     return pts.length ? [{ titre: 'Plan de prévention du site — mesures à vérifier le jour du test (EU = client, EE = BFS)', points: pts }] : [];
   } catch (e) { return []; }   // plan indisponible : l'examen reste utilisable avec les points de base
 }

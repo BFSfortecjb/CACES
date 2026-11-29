@@ -106,8 +106,8 @@ async function planPreventionPdf(v, o) {
       const lg = lignes(r.t, wT - 3), h = Math.max(5.4, lg.length * 3.2 + 2.2); saut(h);
       doc.rect(PDP_M, y, PDP_L, h); [wT, wT + 24, wT + 44].forEach(dx => doc.line(PDP_M + dx, y, PDP_M + dx, y + h));
       if (r.t) { doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.text(lg, PDP_M + 1.5, y + 3.6); }
-      const cy = y + h / 2, plein = !!r.t;
-      cercle(PDP_M + wT + 3.5, cy, 'OUI', plein); cercle(PDP_M + wT + 13, cy, 'NON'); cercle(PDP_M + wT + 27.5, cy, 'EU', r.q === 'EU'); cercle(PDP_M + wT + 36, cy, 'EE', r.q === 'EE');
+      const cy = y + h / 2, plein = !!r.t && !r.nc;
+      cercle(PDP_M + wT + 3.5, cy, 'OUI', plein); cercle(PDP_M + wT + 13, cy, 'NON', !!r.nc); cercle(PDP_M + wT + 27.5, cy, 'EU', plein && r.q === 'EU'); cercle(PDP_M + wT + 36, cy, 'EE', plein && r.q === 'EE');
       cercle(PDP_M + wT + 47.5, cy, 'OUI'); cercle(PDP_M + wT + 57, cy, 'NON'); txt('le :', PDP_M + wT + 66, cy + 1, 6.5); doc.line(PDP_M + wT + 70, cy + 1.2, PDP_M + PDP_L - 1, cy + 1.2);
       y += h;
     });
@@ -154,9 +154,9 @@ async function planPreventionPdf(v, o) {
     txt('Risque', PDP_M + 1.5, y + 3.8, 7, true); txt('Origine', PDP_M + wR + 2, y + 3.8, 7, true); txt('Mesures', PDP_M + wR + 40, y + 3.8, 7, true); txt('Qui', PDP_M + wR + 90, y + 3.8, 7, true); txt('Échéance', PDP_M + wR + 110, y + 3.8, 7, true); y += 5.5;
     L.risques.forEach(r => { const lg = lignes(r.t, wR - 3), lm = lignes(r.m || '', 48), h = Math.max(5.8, lg.length * 3.2 + 2.2, lm.length * 3.2 + 2.2); saut(h);
       doc.rect(PDP_M, y, PDP_L, h); [wR, wR + 38, wR + 88, wR + 108].forEach(dx => doc.line(PDP_M + dx, y, PDP_M + dx, y + h));
-      if (r.t) { doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.text(lg, PDP_M + 1.5, y + 3.5); if (r.m) { doc.setFontSize(7); doc.text(lm, PDP_M + wR + 39.5, y + 3.5); } }
-      const cy = y + h / 2; cercle(PDP_M + wR + 3, cy, 'EU', r.o === 'EU'); cercle(PDP_M + wR + 11, cy, 'EE', r.o === 'EE'); cercle(PDP_M + wR + 19.5, cy, 'Coact.', r.o === 'Coact.');
-      cercle(PDP_M + wR + 91, cy, 'EU', r.q === 'EU'); cercle(PDP_M + wR + 99.5, cy, 'EE', r.q === 'EE'); y += h; });
+      if (r.t) { doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.text(lg, PDP_M + 1.5, y + 3.5); if (r.nc) { doc.setFontSize(7); doc.setTextColor(120); doc.text('Non concerné', PDP_M + wR + 39.5, y + 3.5); noir(); } else if (r.m) { doc.setFontSize(7); doc.text(lm, PDP_M + wR + 39.5, y + 3.5); } }
+      const cy = y + h / 2; cercle(PDP_M + wR + 3, cy, 'EU', !r.nc && r.o === 'EU'); cercle(PDP_M + wR + 11, cy, 'EE', !r.nc && r.o === 'EE'); cercle(PDP_M + wR + 19.5, cy, 'Coact.', !r.nc && r.o === 'Coact.');
+      cercle(PDP_M + wR + 91, cy, 'EU', !r.nc && r.q === 'EU'); cercle(PDP_M + wR + 99.5, cy, 'EE', !r.nc && r.q === 'EE'); y += h; });
     y += 3; }
   bandeau(5, 'PHASES DANGEREUSES ET MOYENS DE PRÉVENTION'); tableauMesures('Phase dangereuse / moyen de prévention', L.phases);
   bandeau(6, 'INSTRUCTIONS, MATÉRIELS, ENTRETIEN, COORDINATION'); tableauMesures('Instruction / matériel / entretien', L.instr);
@@ -186,16 +186,16 @@ function planPreventionDialogue(v, onLignes) {
   let L = pdpLignes(v.categories, 'EU');
   const cats = (v.categories || []).map(c => `${c.referentiel_code} ${c.categorie_code}`).join(', ');
   const seg = (cle, i, c, val, choix) => `<span class="pp-seg">${choix.map(x => `<button type="button" data-seg="${c}" data-k="${cle}" data-i="${i}" data-v="${x}" class="${x === val ? 'on' : ''}">${x}</button>`).join('')}</span>`;
-  const ligneHtml = (cle, r, i) => `<div class="pp-l">
+  const ligneHtml = (cle, r, i) => `<div class="pp-l${r.nc ? ' nc' : ''}">
       <textarea data-k="${cle}" data-i="${i}" data-c="t" rows="1" placeholder="Intitulé de la ligne">${esc(r.t)}</textarea>
       ${cle === 'risques' ? `<div class="pp-r"><span class="pp-lb">Origine</span>${seg(cle, i, 'o', r.o, ['EU', 'EE', 'Coact.'])}</div>
         <textarea class="pp-m" data-k="${cle}" data-i="${i}" data-c="m" rows="1" placeholder="Mesures à prendre">${esc(r.m || '')}</textarea>` : ''}
-      <div class="pp-r"><span class="pp-lb">Qui fait</span>${seg(cle, i, 'q', r.q, ['EU', 'EE'])}<button type="button" class="pp-sup" data-sup="${cle}|${i}" title="Supprimer la ligne">Supprimer</button></div></div>`;
+      <div class="pp-r"><span class="pp-lb">Qui fait</span>${seg(cle, i, 'q', r.q, ['EU', 'EE'])}<label class="pp-nc"><input type="checkbox" data-k="${cle}" data-i="${i}" data-c="nc" ${r.nc ? 'checked' : ''}> Non concerné</label><button type="button" class="pp-sup" data-sup="${cle}|${i}" title="Supprimer la ligne">Supprimer</button></div></div>`;
   const section = (cle, n, titre) => `<div class="pp-band"><b>${n}</b> ${titre}</div>${L[cle].map((r, i) => ligneHtml(cle, r, i)).join('')}<button type="button" class="pp-add" data-add="${cle}">+ Ajouter une ligne</button>`;
   const ajuster = z => z.querySelectorAll('.pp-l textarea').forEach(x => { x.style.height = 'auto'; x.style.height = (x.scrollHeight + 2) + 'px'; });
   const rendreLignes = () => { const z = o.querySelector('#pp-lignes'); z.innerHTML = section('risques', 4, 'Risques liés à la coactivité') + section('phases', 5, 'Phases dangereuses et moyens de prévention') + section('instr', 6, 'Instructions, matériels, entretien, coordination'); ajuster(z); };
   o.innerHTML = `<div class="modale"><div class="entete-modale"><h3>Plan de prévention et inspection commune</h3><button class="icone" type="button" id="pp-x">✕</button></div><div class="corps-modale"><form class="formulaire" id="pp-f">
-    <p class="aide">Les lignes ci-dessous sont proposées selon les catégories visées (${esc(cats || 'aucune')}). Chaque ligne se lit comme dans le PDF : clique EU ou EE pour choisir qui fait, modifie le texte, supprime ou ajoute des lignes. Ce que tu laisses vide reste vide dans le PDF : à relire par le chargé de sécurité avant signature.</p>
+    <p class="aide">Les lignes ci-dessous sont proposées selon les catégories visées (${esc(cats || 'aucune')}). Chaque ligne se lit comme dans le PDF : clique EU ou EE pour choisir qui fait, coche « Non concerné » si la ligne ne s'applique pas (elle sera barrée dans le PDF et ignorée par le testeur), modifie le texte, supprime ou ajoute des lignes. Ce que tu laisses vide reste vide dans le PDF : à relire par le chargé de sécurité avant signature.</p>
     <label>Agence BFS <select name="centre">${centres.map((c, i) => `<option value="${i}">${esc(c.agence || c.nom)}</option>`).join('') || '<option value="">— à compléter à la main —</option>'}</select></label>
     <label>Représentant de l'entreprise utilisatrice <input name="repEu" value="${esc(v.contact_client || '')}"></label>
     <label>Chargé de sécurité de l'entreprise utilisatrice <input name="securiteEu"></label>
@@ -212,7 +212,7 @@ function planPreventionDialogue(v, onLignes) {
   document.body.appendChild(o); rendreLignes();
   brancherSignature(o, 'sig-bfs'); brancherSignature(o, 'sig-cli');
   const fermer = () => o.remove(); o.querySelector('#pp-x').onclick = fermer; o.querySelector('#pp-fermer').onclick = fermer;
-  const maj = e => { const x = e.target; if (x.dataset.k) L[x.dataset.k][Number(x.dataset.i)][x.dataset.c] = x.value; };
+  const maj = e => { const x = e.target; if (!x.dataset.k) return; L[x.dataset.k][Number(x.dataset.i)][x.dataset.c] = x.type === 'checkbox' ? x.checked : x.value; if (x.type === 'checkbox') x.closest('.pp-l').classList.toggle('nc', x.checked); };
   o.addEventListener('input', e => { maj(e); if (e.target.tagName === 'TEXTAREA') { e.target.style.height = 'auto'; e.target.style.height = (e.target.scrollHeight + 2) + 'px'; } }); o.addEventListener('change', maj);
   o.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
