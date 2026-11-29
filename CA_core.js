@@ -126,6 +126,8 @@ function initSupabase() {
     return false;
   }
   sb = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, {
+    // Zone blanche : lectures mémorisées, saisies mises en file sans réseau (CA_hors_ligne.js)
+    global: typeof fetchHorsLigne === 'function' ? { fetch: fetchHorsLigne } : undefined,
     // Règle commune Univers BFS : chaque appli vit dans son propre schéma
     // Postgres, jamais 'public'. Sans ce réglage, le client chercherait ses
     // tables dans 'public' et toutes les requêtes échoueraient.
@@ -217,6 +219,7 @@ async function connexion(email, motDePasse) {
 }
 
 async function deconnexion() {
+  if (typeof hlAvantDeconnexion === 'function' && !(await hlAvantDeconnexion())) return;   // zone blanche : ne pas perdre des saisies non envoyées
   await sb.auth.signOut();
   S.utilisateur = null; S.profil = null; S.organisme = null; S._diffusionsOk = false; S._ecranRestaure = false;
   try { sessionStorage.removeItem('caces_nav'); } catch (_e) { /* ignoré */ }
@@ -235,7 +238,10 @@ async function deconnexion() {
  * Retourne 'ok', 'anonyme' (pas de session) ou 'non_autorise'.
  */
 async function chargerProfil() {
-  const { data: { user } } = await sb.auth.getUser();
+  let user = null;
+  try { user = (await sb.auth.getUser()).data.user; } catch (e) { user = null; }
+  // Hors connexion : le serveur est injoignable, on reprend l'identité mémorisée sur l'appareil (les lectures viennent de la copie locale)
+  if (!user && typeof hlUtilisateurLocal === 'function' && (!navigator.onLine || (typeof HL !== 'undefined' && HL.forcer) || !(await hlServeurJoignable()))) user = hlUtilisateurLocal();
   if (!user) return 'anonyme';
   S.utilisateur = user;
 

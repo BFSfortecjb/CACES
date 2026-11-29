@@ -26,9 +26,13 @@
 // à servir indéfiniment les anciens fichiers en cache (voir la règle
 // ci-dessus), même après un rechargement forcé (Ctrl+F5 ne contourne PAS
 // le service worker).
-const CACHE_VERSION = 'caces-shell-v160';
+const CACHE_VERSION = 'caces-shell-v161';
 
 // Fichiers lourds (grilles INRS en PDF, ≈ 1,3 Mo) : chargés en arrière-plan APRÈS l'installation, pour ne pas ralentir le premier affichage.
+/* Bibliothèques externes (supabase-js, jsPDF, xlsx, polices…) : copie locale pour démarrer sans réseau (zone blanche). */
+const CACHE_CDN = 'caces-cdn-v1';
+const HOTES_CDN = ['cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
+
 const FICHIERS_DIFFERES = [
   './assets/grilles_inrs/R482.pdf',
   './assets/grilles_inrs/R483.pdf',
@@ -46,6 +50,7 @@ const FICHIERS_APP_SHELL = [
   './styles.css',
   './CA_config.js',
   './CA_debug.js',
+  './CA_hors_ligne.js',
   './CA_core.js',
   './CA_drive.js',
   './CA_photo.js',
@@ -122,7 +127,7 @@ self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
       .then(noms => Promise.all(
-        noms.filter(n => n !== CACHE_VERSION).map(n => caches.delete(n))
+        noms.filter(n => n !== CACHE_VERSION && n !== CACHE_CDN).map(n => caches.delete(n))
       ))
       .then(() => self.clients.claim())
       .then(() => caches.open(CACHE_VERSION).then(c => Promise.all(FICHIERS_DIFFERES.map(f => c.add(f).catch(() => null)))))
@@ -131,6 +136,16 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
+
+  // Bibliothèques externes : cache d'abord (démarrage sans réseau), mise à jour en tâche de fond
+  if (event.request.method === 'GET' && HOTES_CDN.includes(url.hostname)) {
+    event.respondWith(caches.open(CACHE_CDN).then(cache => cache.match(event.request).then(copie => {
+      const reseau = fetch(event.request).then(rep => { if (rep && (rep.ok || rep.type === 'opaque')) cache.put(event.request, rep.clone()); return rep; }).catch(() => null);
+      event.waitUntil(reseau);
+      return copie || reseau.then(rep => rep || Response.error());
+    })));
+    return;
+  }
 
   // Seulement le same-origin, seulement en GET : jamais Supabase, jamais les
   // CDN externes, jamais les mutations (POST/PATCH/...).

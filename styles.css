@@ -988,3 +988,8 @@ details.doc-cat[open]>summary::before{content:'▾ '}
 .carte.repliable.replie>:not(:first-child){display:none!important}
 .barre-repli{display:flex;gap:8px;justify-content:flex-end;margin:0 0 8px}
 .barre-repli button{width:auto;height:auto;padding:5px 12px;font-size:13px}
+
+/* Zone blanche : pastille d'état */
+#pastille-hl{position:fixed;top:8px;right:8px;z-index:10001;border:0;border-radius:18px;padding:7px 14px;font-size:13px;font-weight:700;color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.3);width:auto;height:auto;cursor:pointer}
+#pastille-hl.hors{background:#b45309}
+#pastille-hl.sync{background:#2B5F93}
