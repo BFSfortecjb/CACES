@@ -196,6 +196,7 @@ function ecranFormateur(cible) {
   }));
 
   (RENDU[S.ecran] || RENDU.sessions)($('#contenu'));
+  surveillerSectionsRepliables($('#contenu'));
 }
 
 function retour(ecran) { S.ecran = ecran; ecranFormateur($('#ecran')); }
@@ -242,4 +243,40 @@ function ecranNouveauMotDePasse(cible) {
     catch (e) { erreurSupabase('Chargement', e); }
     router();
   });
+}
+
+/* ===== Sections repliables partout : toute carte dont le titre (h2/h3) est le premier élément devient repliable en cliquant sur le titre.
+   S'applique à tous les écrans (y compris les contenus chargés après coup) ; l'état replié est mémorisé par écran et par titre pendant la session. ===== */
+const SECTIONS_REPLIEES = new Set();
+function appliquerSectionsRepliables(zone) {
+  if (!zone) return;
+  const cartes = $$('.carte', zone).filter(c => !c.closest('.modale') && c.firstElementChild && /^H[23]$/.test(c.firstElementChild.tagName) && c.children.length > 1);
+  cartes.forEach(c => {
+    const h = c.firstElementChild;
+    if (c.classList.contains('repliable')) return;
+    const cle = S.ecran + '|' + h.textContent.trim().slice(0, 60);
+    c.classList.add('repliable'); h.setAttribute('role', 'button'); h.tabIndex = 0; h.title = 'Replier / déplier';
+    if (SECTIONS_REPLIEES.has(cle)) c.classList.add('replie');
+    const basculer = () => { c.classList.toggle('replie'); c.classList.contains('replie') ? SECTIONS_REPLIEES.add(cle) : SECTIONS_REPLIEES.delete(cle); };
+    h.addEventListener('click', e => { if (e.target.closest('button,a,input,select')) return; basculer(); });
+    h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); basculer(); } });
+  });
+  // barre « Tout replier / déplier » dès qu'un écran compte au moins 3 sections repliables
+  const nb = $$('.carte.repliable', zone).length;
+  let barre = $('.barre-repli', zone);
+  if (nb >= 3 && !barre) {
+    barre = document.createElement('div'); barre.className = 'barre-repli';
+    barre.innerHTML = '<button type="button" data-rp="1">Tout replier</button> <button type="button" data-rp="0">Tout déplier</button>';
+    barre.addEventListener('click', e => { const b = e.target.closest('[data-rp]'); if (!b) return; $$('.carte.repliable', zone).forEach(c => { const rep = b.dataset.rp === '1', cle = S.ecran + '|' + c.firstElementChild.textContent.trim().slice(0, 60); c.classList.toggle('replie', rep); rep ? SECTIONS_REPLIEES.add(cle) : SECTIONS_REPLIEES.delete(cle); }); });
+    zone.insertBefore(barre, zone.firstChild);
+  } else if (nb < 3 && barre) barre.remove();
+}
+let _obsRepli = null;
+function surveillerSectionsRepliables(zone) {
+  if (_obsRepli) _obsRepli.disconnect();
+  if (!zone) return;
+  let tempo = null;
+  _obsRepli = new MutationObserver(() => { clearTimeout(tempo); tempo = setTimeout(() => appliquerSectionsRepliables(zone), 150); });
+  _obsRepli.observe(zone, { childList: true, subtree: true });
+  appliquerSectionsRepliables(zone);
 }

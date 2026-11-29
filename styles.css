@@ -980,3 +980,11 @@ details.doc-cat>summary{cursor:pointer;list-style:none;margin-bottom:6px}
 details.doc-cat>summary::-webkit-details-marker{display:none}
 details.doc-cat>summary::before{content:'▸ ';color:#2B5F93}
 details.doc-cat[open]>summary::before{content:'▾ '}
+
+/* Sections repliables (cartes dont le titre est le premier élément) */
+.carte.repliable>h2:first-child,.carte.repliable>h3:first-child{cursor:pointer;user-select:none}
+.carte.repliable>h2:first-child::before,.carte.repliable>h3:first-child::before{content:'▾ ';color:#2B5F93}
+.carte.repliable.replie>h2:first-child::before,.carte.repliable.replie>h3:first-child::before{content:'▸ '}
+.carte.repliable.replie>:not(:first-child){display:none!important}
+.barre-repli{display:flex;gap:8px;justify-content:flex-end;margin:0 0 8px}
+.barre-repli button{width:auto;height:auto;padding:5px 12px;font-size:13px}
