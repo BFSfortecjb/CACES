@@ -180,6 +180,7 @@ async function ouvrirFicheVisite(id, pourSession) {
   if (s && !v) sessCats = ((await sb.from('session_categories').select('referentiel_code, categorie_code').eq('session_id', s.id)).data) || [];
   const visite = v || { client: s?.entreprise || '', points: {}, surfaces: {}, fichiers: [], categories: sessCats, date_visite: new Date().toISOString().slice(0, 10), adresse_site: '', contact_client: '', observations: '' };
   const pts = { ...(visite.points || {}) }, surf = { ...(visite.surfaces || {}) };
+  const fermees = new Set(), manuel = new Set();   // sections repliées / sections dont l'utilisateur a lui-même ouvert ou fermé (on n'y touche plus)
   const chg = JSON.parse(JSON.stringify(pts._charges || {}));   // état des charges : { 'R489|1A': { prev, reel, lignes: [{ code, nb, kg, h, l }] } }
   let cats = [...(visite.categories || [])];
   const peutEcrire = ['formateur', 'admin'].includes(S.profil?.role) && !(s && s.statut === 'cloturee');
@@ -232,11 +233,11 @@ async function ouvrirFicheVisite(id, pourSession) {
   };
   const blocCategories = () => cats.map(c => {
     const ex = exigenceCategorie(c.referentiel_code, c.categorie_code), cle = c.referentiel_code + '|' + c.categorie_code;
-    return `<fieldset><legend>${esc(c.referentiel_code)} ${esc(c.categorie_code)} <span class="aide">${esc(libCat(c.referentiel_code, c.categorie_code))}</span></legend>
+    return `<details class="vp-sec" data-sec="cat:${esc(cle)}" ${fermees.has('cat:' + cle) ? '' : 'open'}><summary><b>${esc(c.referentiel_code)} ${esc(c.categorie_code)}</b> <span class="aide">${esc(libCat(c.referentiel_code, c.categorie_code))}</span> <span class="bd" data-sec-etat></span></summary>
       ${ex.surface ? `<label>Surface de la zone d'évolution relevée (m²) — minimum ${ex.surface} m² <input type="number" step="1" min="0" data-surf="${esc(cle)}" value="${esc(surf[cle] ?? '')}" ${dis} style="width:120px">
         <span class="aide" data-surf-etat="${esc(cle)}"></span></label>` : ''}
       ${ex.lignes.map((l, i) => ligne('cat:' + cle + ':' + i, l, null, false)).join('')}
-      ${chargesHtml(cle, c.referentiel_code, c.categorie_code)}</fieldset>`; }).join('') || '<p class="aide">Coche au moins une catégorie visée.</p>';
+      ${chargesHtml(cle, c.referentiel_code, c.categorie_code)}</details>`; }).join('') || '<p class="aide">Coche au moins une catégorie visée.</p>';
 
   ouvrirModale(s ? `Visite préalable — ${s.nom}` : 'Repérage client', `
     <form id="form-visite" class="formulaire">
@@ -249,7 +250,7 @@ async function ouvrirFicheVisite(id, pourSession) {
       <h4 class="titre-theme">Catégories envisagées</h4>
       <div id="vp-cats">${(S.referentiel.referentiels || []).map(r => `<div><b>${esc(r.code)}</b> ${S.referentiel.categories.filter(c => c.referentiel_code === r.code).map(c =>
         `<label class="case"><input type="checkbox" data-cat="${esc(r.code)}|${esc(c.code)}" ${estCoche(r.code, c.code) ? 'checked' : ''} ${dis}> ${esc(c.code)}</label>`).join(' ')}</div>`).join('')}</div>
-      ${POINTS_VISITE.map(g => `<h4 class="titre-theme">${esc(g.titre)}</h4>${g.points.map(([k, l, a, nc]) => ligne(k, l, a, nc)).join('')}`).join('')}
+      ${POINTS_VISITE.map((g, gi) => `<details class="vp-sec" data-sec="g${gi}" open><summary><b>${esc(g.titre)}</b> <span class="bd" data-sec-etat></span></summary>${g.points.map(([k, l, a, nc]) => ligne(k, l, a, nc)).join('')}</details>`).join('')}
       <h4 class="titre-theme">Exigences par catégorie visée (annexe 4)</h4>
       <div id="vp-exig">${blocCategories()}</div>
       <h4 class="titre-theme">Pièces justificatives (Drive)</h4>
@@ -287,6 +288,7 @@ async function ouvrirFicheVisite(id, pourSession) {
       + (dd.attente.length ? `<br>⏳ ${dd.attente.length} document(s) à recevoir (${esc(lib(dd.attente))}) : l'inspection peut se terminer, mais <b>la formation reste bloquée</b> tant qu'ils ne sont pas joints.` : '')
       + (ch2.attenteCap.length ? `<br>⚖ Capacité réelle de l'engin à confirmer à la livraison (${esc(ch2.attenteCap.join(' ; '))}) : <b>la formation reste bloquée</b> jusque-là.` : '')
       + (!manques.length && !dd.manquants.length && !dd.attente.length && !ch2.attenteCap.length ? '<br>✔ le site pourra être déclaré conforme à l’enregistrement.' : '');
+    majSections(false);
     return manques.length === 0 && !dd.manquants.length && !dd.attente.length && !ch2.attenteCap.length;
   };
   function evalCharges() {
@@ -361,6 +363,28 @@ async function ouvrirFicheVisite(id, pourSession) {
       inp.click();
     }
   });
+  const sectionManques = key => {
+    if (key[0] === 'g') {
+      const g = POINTS_VISITE[Number(key.slice(1))], dd = etatDocsVisite(pts, visite.fichiers, attente);
+      return g.points.filter(([k]) => (!pts[k] && !pts[k + '_nc'] && !pts[k + '_plus_tard']) || dd.manquants.includes(k)).length;
+    }
+    const cle = key.slice(4), [r, c] = cle.split('|'), ex = exigenceCategorie(r, c); let n = 0;
+    if (ex.surface && !(Number(surf[cle]) >= ex.surface)) n++;
+    ex.lignes.forEach((l, i) => { if (!pts['cat:' + cle + ':' + i]) n++; });
+    return n + evalCharges().manques.filter(m => m.startsWith(cle + ' :')).length;
+  };
+  /** Badge « n à renseigner » / « ✔ renseigné » sur chaque section ; une section complète se replie (sauf si l'utilisateur y a touché ou y saisit). */
+  const majSections = immediat => $$('details.vp-sec', f).forEach(d => {
+    const key = d.dataset.sec, n = sectionManques(key), b = d.querySelector('[data-sec-etat]');
+    if (b) { b.className = 'bd ' + (n ? 'wa' : 'ok'); b.textContent = n ? `${n} à renseigner` : '✔ renseigné'; }
+    clearTimeout(d._t);
+    if (!n && d.open && !manuel.has(key)) {
+      const replier = () => { if (d.open && !d.contains(document.activeElement) && !sectionManques(key)) d.open = false; };
+      if (immediat) replier(); else d._t = setTimeout(replier, 1200);
+    }
+  });
+  f.addEventListener('toggle', e => { const d = e.target; if (d.dataset && d.dataset.sec) { if (d.open) fermees.delete(d.dataset.sec); else fermees.add(d.dataset.sec); } }, true);
+  f.addEventListener('click', e => { const sm = e.target.closest('summary'); if (sm && sm.parentElement.dataset.sec) manuel.add(sm.parentElement.dataset.sec); });
   const brancher = zone => {
     $$('[data-p]', zone).forEach(i => i.addEventListener('change', () => { pts[i.dataset.p] = i.checked; i.closest('.adeq-ligne')?.classList.toggle('ok', i.checked); evaluer(); }));
     $$('[data-surf]', zone).forEach(i => i.addEventListener('input', () => { surf[i.dataset.surf] = i.value; evaluer(); }));
@@ -382,7 +406,7 @@ async function ouvrirFicheVisite(id, pourSession) {
     pts[i.dataset.pt + '_plus_tard'] = i.checked; const l = i.closest('.adeq-ligne'); if (l && !pts[i.dataset.pt]) l.classList.toggle('attente', i.checked); evaluer(); }));
   majToutCharges();
   f.pieces?.addEventListener('change', evaluer); f.contact_client.addEventListener('input', evaluer);
-  evaluer();
+  evaluer(); majSections(true);
 
   f.addEventListener('submit', async ev => {
     ev.preventDefault();

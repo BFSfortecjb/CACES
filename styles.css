@@ -944,3 +944,11 @@ mark { background: #ffe58a; padding: 0 1px; border-radius: 2px; }
 .bd { display: inline-block; padding: 2px 8px; border-radius: 8px; font-size: 12px; font-weight: 600; background: #eee; }
 .bd.ok { background: #e1f3e6; color: #1c5d2e; } .bd.ko { background: #fbe4e4; color: #a32121; } .bd.wa { background: #fff1d1; color: #7a5200; }
 @media (max-width: 600px) { .vp-cap { grid-template-columns: 1fr; } }
+
+/* Visite préalable : sections repliables (se replient une fois renseignées) */
+details.vp-sec { border: 1px solid #ddd; border-radius: 8px; margin: 8px 0; padding: 0 10px 6px; background: #fff; }
+details.vp-sec > summary { cursor: pointer; padding: 10px 0; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; list-style: none; }
+details.vp-sec > summary::-webkit-details-marker { display: none; }
+details.vp-sec > summary::before { content: '▸'; font-size: 14px; }
+details.vp-sec[open] > summary::before { content: '▾'; }
+details.vp-sec > summary .bd { margin-left: auto; }
