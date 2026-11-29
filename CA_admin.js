@@ -90,6 +90,7 @@ function modifierQuestion(id) {
 
 /* ============================ Grilles pratiques ============================ */
 async function rendreGrilles(zone) {
+  await assurerCriteres();   // les critères ne sont plus chargés au démarrage
   const g = AD.grilles; if (!g.ref) g.ref = S.referentiel.referentiels[0]?.code;
   const cats = S.referentiel.categories.filter(c => c.referentiel_code === g.ref);
   if (!cats.find(c => c.code === g.cat)) g.cat = cats[0]?.code;

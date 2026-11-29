@@ -239,11 +239,13 @@ async function chargerProfil() {
   if (!user) return 'anonyme';
   S.utilisateur = user;
 
+  const pListe = chargerFormateurs().then(() => true, () => false);   // lancée en parallèle du profil (gain d'un aller-retour au démarrage)
   const { data: profil, error } = await sb.from('formateurs')
     .select('*').eq('id', user.id).maybeSingle();
   if (error) throw new Error(error.message);
 
   if (!profil) {
+    await pListe;
     DEBUG.erreur('Compte authentifié sans autorisation dans CACES®', user.email);
     S.utilisateur = null; S.profil = null; S.organisme = null;
     await sb.auth.signOut();
@@ -255,7 +257,7 @@ async function chargerProfil() {
 
   // BFS CACES n'a pas de table « organismes » : une seule structure (BFS).
   S.organisme = null;
-  await chargerFormateurs();
+  if (!(await pListe)) await chargerFormateurs();   // la lecture en parallèle a échoué : on la refait
   return 'ok';
 }
 
@@ -295,18 +297,17 @@ async function lireToutesLesLignes(fabrique) {
 }
 
 async function chargerReferentiel() {
-  const [refs, cats, themes, criteres, centres, opts, pens] = await Promise.all([
+  const [refs, cats, themes, centres, opts, pens] = await Promise.all([
     sb.from('referentiels').select('*').order('code'),
     sb.from('categories_referentiel').select('*').order('referentiel_code').order('code'),
     sb.from('themes_referentiel').select('*').order('referentiel_code').order('id'),
-    lireToutesLesLignes(() => sb.from('criteres_pratique').select('*').order('referentiel_code').order('categorie_code').order('ordre').order('id')),
     sb.from('centres_examen').select('*').eq('actif', true).order('nom'),
     sb.from('options_pratique').select('*').order('ordre').order('code'),
     sb.from('penalites_pratique').select('*').order('ordre').order('id'),
   ]);
   S.referentiel = {
     referentiels: refs.data || [], categories: cats.data || [],
-    themes: themes.data || [], criteres: criteres.data || [], centres: centres.data || [],
+    themes: themes.data || [], criteres: null, centres: centres.data || [],   // criteres : chargés à la demande (assurerCriteres)
     options: opts.data || [], penalites: pens.data || [],
   };
   if (typeof rafraichirOptionsPratique === 'function') rafraichirOptionsPratique();
@@ -314,8 +315,16 @@ async function chargerReferentiel() {
     referentiels: S.referentiel.referentiels.length,
     categories: S.referentiel.categories.length,
     themes: S.referentiel.themes.length,
-    criteres: S.referentiel.criteres.length,
   });
+}
+
+/** Grilles de critères (plusieurs milliers de lignes, 2 requêtes) : utiles seulement à l'édition des grilles par l'administrateur, donc chargées à la demande. */
+async function assurerCriteres() {
+  if (S.referentiel && !S.referentiel.criteres) {
+    const { data } = await lireToutesLesLignes(() => sb.from('criteres_pratique').select('*').order('referentiel_code').order('categorie_code').order('ordre').order('id'));
+    S.referentiel.criteres = data || [];
+  }
+  return S.referentiel ? S.referentiel.criteres : [];
 }
 
 const libelleReferentiel = code =>
