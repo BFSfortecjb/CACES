@@ -971,3 +971,12 @@ details.vp-sec > summary .bd { margin-left: auto; }
 .pp-nc input{width:auto;height:auto;margin:0}
 .pp-l.nc textarea,.pp-l.nc .pp-seg,.pp-l.nc .pp-lb{opacity:.45}
 .pp-l.nc>textarea:first-child{text-decoration:line-through}
+
+.filtres-col th{background:#f4f7fb;padding:4px 6px;font-weight:400}
+.filtres-col input,.filtres-col select{width:100%;box-sizing:border-box;font-size:12px;padding:4px 6px;min-height:0;height:auto}
+tr.groupe-cdt td{background:#3F78AB;color:#fff;padding:6px 10px}
+tr.groupe-cdt .aide{color:#dbe8f4}
+details.doc-cat>summary{cursor:pointer;list-style:none;margin-bottom:6px}
+details.doc-cat>summary::-webkit-details-marker{display:none}
+details.doc-cat>summary::before{content:'▸ ';color:#2B5F93}
+details.doc-cat[open]>summary::before{content:'▾ '}

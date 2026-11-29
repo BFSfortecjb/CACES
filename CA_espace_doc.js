@@ -24,19 +24,23 @@ async function rendreEspaceDoc(zone) {
   const { data, error } = await sb.from('documents_qualite').select('*').order('categorie').order('titre').order('date_version', { ascending: false });
   if (error) return erreurSupabase('Lecture des documents', error);
   const tous = data || [], actuels = tous.filter(d => d.actuelle);
-  zone.innerHTML = `<div class="barre-actions"><h2>📚 Documents</h2>${admin ? '<button class="principal" id="doc-nouv">+ Nouveau document</button>' : ''}</div>
+  const repliees = (window._docRepliees = window._docRepliees || new Set());   // catégories repliées, mémorisées pendant la session
+  zone.innerHTML = `<div class="barre-actions"><h2>📚 Documents</h2><div><button type="button" id="doc-replier">Tout replier</button> <button type="button" id="doc-deplier">Tout déplier</button> ${admin ? '<button class="principal" id="doc-nouv">+ Nouveau document</button>' : ''}</div></div>
     <p class="aide">Versions maîtrisées (référentiel §4.9.4) : seule la version actuelle est proposée ; l'historique est conservé. La FAQ est la <b>FAQ CACES® officielle</b>.</p>
     ${Object.entries(CAT_DOC).map(([k, lib]) => {
       const l = actuels.filter(d => d.categorie === k || (k === 'autre' && !CAT_DOC[d.categorie])); if (!l.length) return '';
-      return `<div class="carte"><h3>${lib}</h3><table class="tableau"><thead><tr><th>Document</th><th>Version</th><th>Date</th><th>Validé par</th><th>Révision avant</th><th></th></tr></thead><tbody>
+      return `<details class="carte doc-cat" data-cat="${esc(k)}" ${repliees.has(k) ? '' : 'open'}><summary><h3 style="display:inline">${lib}</h3> <span class="aide">(${l.length})</span></summary><table class="tableau"><thead><tr><th>Document</th><th>Version</th><th>Date</th><th>Validé par</th><th>Révision avant</th><th></th></tr></thead><tbody>
       ${l.map(d => { const e = docEtatRevision(d); const nb = tous.filter(x => x.ref === d.ref).length;
         return `<tr><td><b>${esc(d.titre)}</b>${d.diffusion_tracee ? ' <span class="faq-nouveau" title="Accusé de réception obligatoire">Diffusion tracée</span>' : ''}<div class="aide">${esc(d.ref)}${d.notes ? ' — ' + esc(d.notes) : ''}</div></td><td>${esc(d.version)}</td><td>${dateFr(d.date_version)}</td>
         <td>${esc(d.valide_par || '')}${d.valide_le ? ' le ' + dateFr(d.valide_le) : ''}</td>
         <td>${d.revision_avant ? dateFr(d.revision_avant) : ''} ${e === 'retard' ? '<b style="color:#b2181a">En retard</b>' : e === 'proche' ? '<b style="color:#c97a02">Bientôt</b>' : ''}</td>
         <td><button data-o="${d.id}">Ouvrir</button> ${nb > 1 ? `<button data-h="${esc(d.ref)}">Historique (${nb})</button>` : ''}
         ${admin && d.diffusion_tracee ? `<button data-s="${d.id}" title="Qui a ouvert et accusé réception">Suivi de diffusion</button>` : ''}
-        ${admin ? `<button data-v="${d.id}">Nouvelle version</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>`;
+        ${admin ? `<button data-v="${d.id}">Nouvelle version</button>` : ''}</td></tr>`; }).join('')}</tbody></table></details>`;
     }).join('') || '<div class="carte"><p class="aide">Aucun document pour l\'instant.</p></div>'}`;
+  $$('details.doc-cat', zone).forEach(d => d.addEventListener('toggle', () => { d.open ? repliees.delete(d.dataset.cat) : repliees.add(d.dataset.cat); }));
+  $('#doc-replier', zone).addEventListener('click', () => $$('details.doc-cat', zone).forEach(d => { d.open = false; }));
+  $('#doc-deplier', zone).addEventListener('click', () => $$('details.doc-cat', zone).forEach(d => { d.open = true; }));
   $$('[data-o]', zone).forEach(b => b.addEventListener('click', async () => {
     const u = await urlDocumentQualite(tous.find(d => d.id === b.dataset.o));
     if (u) window.open(u, '_blank', 'noopener'); else toast('Aucun lien ni fichier pour ce document.', 'erreur');

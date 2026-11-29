@@ -54,10 +54,12 @@ async function rendreParametresCarton() {
   const { data, error } = await sb.from('centres_examen').select('*').order('nom');
   if (error) { z.innerHTML = ''; return erreurSupabase('Lecture des agences', error); }
   S._agences = data || [];
-  z.innerHTML = `<table class="tableau"><thead><tr><th>Centre</th><th>Agence (raison sociale)</th><th>Signataire</th><th>Secrétariat</th><th>Cachet</th><th></th></tr></thead><tbody>
+  const { data: cc } = await sb.from('centre_categories').select('centre_id, referentiel_code, categorie_code'); S._centreCats = cc || [];
+  const resume = id => { const l = S._centreCats.filter(x => x.centre_id === id); return l.length ? [...new Set(l.map(x => x.referentiel_code))].join(', ') + ' (' + l.length + ' cat.)' : 'Toutes (non restreint)'; };
+  z.innerHTML = `<table class="tableau"><thead><tr><th>Centre</th><th>Agence (raison sociale)</th><th>Signataire</th><th>Secrétariat</th><th>Cachet</th><th>CACES® proposés</th><th></th></tr></thead><tbody>
     ${S._agences.filter(c => c.actif).map(c => `<tr><td>${esc(c.nom)}</td><td>${esc(c.agence || '')}</td>
       <td>${esc(c.signataire || '')}</td><td>${esc(c.email_secretariat || '')}</td>
-      <td>${c.signature_cachet_path ? '✔' : '—'}</td>
+      <td>${c.signature_cachet_path ? '✔' : '—'}</td><td>${esc(resume(c.id))}</td>
       <td><button class="lien" onclick="modifierAgence(${c.id})">Modifier</button></td></tr>`).join('')}</tbody></table>
     <button onclick="modifierAgence(null)">+ Ajouter une agence</button>
     <p class="aide">Seules les agences actives sont listées (les anciens centres vides ne sont plus affichés).</p>`;
@@ -66,6 +68,7 @@ async function rendreParametresCarton() {
 async function modifierAgence(id) {
   const c = id ? S._agences.find(x => x.id === id) : { nom: '', agence: '', adresse: '', telephone: '', signataire: '', email_secretariat: '', actif: true };
   const url = await urlPhotoStagiaire(c.signature_cachet_path);
+  const deja = new Set((S._centreCats || []).filter(x => x.centre_id === id).map(x => x.referentiel_code + '|' + x.categorie_code));
   ouvrirModale(id ? 'Agence ' + c.nom : 'Nouvelle agence', `<form class="formulaire" id="form-agence">
     <label>Centre / lieu (ex : Sèvremont) <input name="nom" required value="${esc(c.nom)}"></label>
     <label>Agence — raison sociale (ex : Bocage Formation Sécurité) <input name="agence" required value="${esc(c.agence || '')}"></label>
@@ -74,6 +77,11 @@ async function modifierAgence(id) {
     <label>Signataire (en toutes lettres, ex : M.BOUA - Gérant) <input name="signataire" value="${esc(c.signataire || '')}"></label>
     <label>E-mail du secrétariat de l'agence <input type="email" name="email_secretariat" value="${esc(c.email_secretariat || '')}"></label>
     <label><input type="checkbox" name="actif" ${c.actif ? 'checked' : ''}> Agence active</label>
+    <div class="cdt-caces"><b>CACES® que ce centre peut faire passer</b>
+      <p class="aide">Coche les catégories autorisées pour ce CDT. Si tu ne coches rien, aucune restriction n'est appliquée. À la création d'une session, une alerte prévient si une catégorie n'est pas proposée par le centre.</p>
+      ${(S.referentiel.referentiels || []).map(r => { const cats = S.referentiel.categories.filter(x => x.referentiel_code === r.code); if (!cats.length) return '';
+        return `<details class="vp-sec" ${cats.some(x => deja.has(r.code + '|' + x.code)) ? 'open' : ''}><summary><b>${esc(r.code)}</b> <span class="aide">${esc(r.libelle || '')}</span> <button type="button" class="lien" data-cdt-tout="${esc(r.code)}">Tout cocher / décocher</button></summary>
+          <div>${cats.map(x => `<label class="case"><input type="checkbox" data-cdt="${esc(r.code)}|${esc(x.code)}" ${deja.has(r.code + '|' + x.code) ? 'checked' : ''}> ${esc(x.code)}${x.libelle ? ' <span class="aide">' + esc(x.libelle) + '</span>' : ''}</label>`).join(' ')}</div></details>`; }).join('')}</div>
     <div><b>Signature + cachet de l'agence</b>
       <div class="photo-cadre" style="max-width:260px">${url ? `<img src="${esc(url)}" style="max-width:100%" alt="cachet">` : '<i>Aucun</i>'}</div>
       <label class="bouton-fichier">🖋 Choisir l'image (PNG/JPEG)<input type="file" accept="image/*" hidden name="fichier"></label></div>
@@ -89,6 +97,7 @@ async function modifierAgence(id) {
     if (c.signature_cachet_path) await sb.storage.from('caces-photos-stagiaires').remove([c.signature_cachet_path]);
     await chargerReferentiel(); toast('Agence supprimée'); fermerModale(); rendreParametresCarton();
   });
+  $$('[data-cdt-tout]').forEach(b => b.addEventListener('click', ev => { ev.preventDefault(); const bx = $$('[data-cdt^="' + b.dataset.cdtTout + '|"]'), tout = bx.every(x => x.checked); bx.forEach(x => { x.checked = !tout; }); }));
   $('#form-agence').addEventListener('submit', async ev => {
     ev.preventDefault();
     const f = ev.target;
@@ -99,6 +108,11 @@ async function modifierAgence(id) {
       let cid = id;
       if (id) { const { error } = await sb.from('centres_examen').update(champs).eq('id', id); if (error) throw error; }
       else { const { data, error } = await sb.from('centres_examen').insert(champs).select().single(); if (error) throw error; cid = data.id; }
+      if (S.profil?.role === 'admin') {
+        const { error: ed } = await sb.from('centre_categories').delete().eq('centre_id', cid); if (ed) throw ed;
+        const lignes = $$('[data-cdt]:checked').map(x => { const [r, k] = x.dataset.cdt.split('|'); return { centre_id: cid, referentiel_code: r, categorie_code: k }; });
+        if (lignes.length) { const { error: ei } = await sb.from('centre_categories').insert(lignes); if (ei) throw ei; }
+      }
       const fic = f.fichier.files[0];
       if (fic) {
         const blob = await reduireImage(fic, 800), path = `organisme/cachet_${cid}.jpg`;
@@ -194,4 +208,11 @@ async function enregistrerLogoOrganisme(dataUrl) {
   toast(dataUrl ? 'Logo enregistré.' : 'Logo BFS par défaut rétabli.');
   rendreLogoOrganisme();
   $$('.logo-entete').forEach(i => { i.src = logoSrc(); });
+}
+
+/** CACES® autorisés par centre : Set de « REF|CAT », ou null si le centre n'est pas restreint (aucune ligne). */
+async function categoriesDuCentre(centreId) {
+  if (!centreId) return null;
+  const { data } = await sb.from('centre_categories').select('referentiel_code, categorie_code').eq('centre_id', centreId);
+  return data && data.length ? new Set(data.map(x => x.referentiel_code + '|' + x.categorie_code)) : null;
 }

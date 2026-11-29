@@ -179,6 +179,10 @@ function nouvelleSession() {
       return toast('Le testeur doit être une personne différente du formateur.', 'erreur', 6000);
     }
     try {
+      const idCentre = f.lieu_choix.value === 'client' ? (f.agence_org.value ? Number(f.agence_org.value) : null) : Number(f.lieu_choix.value);
+      const permis = await categoriesDuCentre(idCentre);
+      const hors = permis ? categories.filter(c => !permis.has(c.referentiel_code + '|' + c.categorie_code)).map(c => c.referentiel_code + ' ' + c.categorie_code) : [];
+      if (hors.length && !confirm('Ce centre n\'est pas paramétré pour : ' + hors.join(', ') + '.\n\nCréer quand même la session ?')) return;
       const code = genererCodeAcces(), lieuClient = f.lieu_choix.value === 'client';
       const { data: s, error } = await sb.from('sessions_formation').insert({
         nom: f.nom.value.trim(), type_session: f.type_session.value, numero_session_galaxy: f.galaxy.value.trim() || null,

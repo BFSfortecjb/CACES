@@ -49,33 +49,65 @@ async function rendreParcEngins(zone) {
   const etat = Object.fromEntries((etats || []).map(x => [x.engin_id, x.etat]));
   const peutEcrire = ['formateur', 'admin'].includes(S.profil?.role);
 
+  const nomsC = c => (S.referentiel.centres || []).find(x => x.id === c)?.nom || '';
+  const FILTRES = { des: '', mm: '', ns: '', prov: '', cen: '', cat: '', doc: '' };
+  let separer = true;
+  const groupesDe = e => {   // un engin en propriété apparaît sous chacun de ses centres (CDT) ; location et prêt à part
+    if (e.provenance !== 'propriete') return [e.provenance === 'location' ? 'Locations' : 'Prêts'];
+    const c = centresEngins.get(e.id) || []; return c.length ? c.map(i => 'CDT : ' + nomsC(i)) : ['Propriété — sans centre de rattachement'];
+  };
+  const optsEtat = ['', ...new Set(Object.values(etat).filter(Boolean))];
+  const fin = (k, ph) => `<input type="search" data-f="${k}" placeholder="${ph}" style="width:100%;min-width:70px">`;
   zone.innerHTML = `
     <div class="barre-actions"><h3>Parc d'engins (${(engins || []).length})</h3>
-      <div><input type="search" id="filtre-engins" placeholder="Rechercher (désignation, marque, n° de série…)" style="min-width:260px">
-        <select id="filtre-prov"><option value="">Toutes provenances</option>
-          ${Object.entries(PROVENANCES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
-        <select id="filtre-centre"><option value="">Tous les centres</option>
-          ${(S.referentiel.centres || []).map(c => `<option value="${c.id}">${esc(c.nom)}</option>`).join('')}</select>
+      <div><input type="search" id="filtre-engins" placeholder="Recherche générale" style="min-width:200px">
+        <label class="case"><input type="checkbox" id="sep-cdt" checked> Séparer par centre (CDT)</label>
+        <button type="button" id="filtres-raz" title="Efface tous les filtres">Effacer les filtres</button>
         ${peutEcrire ? '<button class="principal" onclick="ouvrirFicheEngin(null)">+ Ajouter un engin</button>' : ''}</div></div>
-    <table class="tableau"><thead><tr><th>Engin</th><th>Marque / modèle</th><th>N° de série</th><th>Provenance</th><th>Centres</th><th>Catégories</th><th>Documents</th><th></th></tr></thead>
+    <p class="aide">Les centres de test (CDT) se paramètrent dans <b>Organisme, Agences</b>. Un engin en propriété se rattache à un ou plusieurs centres dans sa fiche.</p>
+    <table class="tableau"><thead><tr><th>Engin</th><th>Marque / modèle</th><th>N° de série</th><th>Provenance</th><th>Centres</th><th>Catégories</th><th>Documents</th><th></th></tr>
+    <tr class="filtres-col"><th>${fin('des', 'Filtrer')}</th><th>${fin('mm', 'Filtrer')}</th><th>${fin('ns', 'Filtrer')}</th>
+      <th><select data-f="prov"><option value="">Toutes</option>${Object.entries(PROVENANCES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></th>
+      <th><select data-f="cen"><option value="">Tous</option><option value="0">Sans centre</option>${(S.referentiel.centres || []).map(c => `<option value="${c.id}">${esc(c.nom)}</option>`).join('')}</select></th>
+      <th>${fin('cat', 'Filtrer')}</th>
+      <th><select data-f="doc"><option value="">Tous</option>${optsEtat.filter(Boolean).map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select></th><th></th></tr></thead>
     <tbody id="liste-engins"></tbody></table>`;
 
-  const afficher = () => {
-    const q = cleEntete($('#filtre-engins').value), prov = $('#filtre-prov').value, cen = Number($('#filtre-centre').value) || null;
-    const liste = (engins || []).filter(e => (!prov || e.provenance === prov) && (!cen || (centresEngins.get(e.id) || []).includes(cen))
-      && (!q || cleEntete([e.designation, e.marque, e.modele, e.numero_serie, e.proprietaire].join(' ')).includes(q)));
-    $('#liste-engins').innerHTML = liste.map(e => `<tr class="${e.actif ? '' : 'inactif'}">
+  const ligne = e => `<tr class="${e.actif ? '' : 'inactif'}">
       <td>${esc(e.designation)}${e.actif ? '' : ' <i>(retiré)</i>'}</td>
       <td>${esc([e.marque, e.modele].filter(Boolean).join(' '))}</td><td>${esc(e.numero_serie)}</td>
       <td>${esc(PROVENANCES[e.provenance])}${e.proprietaire ? ' — ' + esc(e.proprietaire) : ''}</td>
       <td>${e.provenance === 'propriete' ? esc(nomsCentres(centresEngins.get(e.id))) || '<i>—</i>' : ''}</td>
       <td>${esc((e.categories || []).join(', '))}</td><td>${pastilleEtat(etat[e.id])}</td>
-      <td><button class="icone" title="Fiche, documents et avis" onclick="ouvrirFicheEngin('${e.id}')">📄</button></td></tr>`).join('')
-      || '<tr><td colspan="8" class="vide">Aucun engin.</td></tr>';
+      <td><button class="icone" title="Fiche, documents et avis" onclick="ouvrirFicheEngin('${e.id}')">📄</button></td></tr>`;
+  const afficher = () => {
+    const q = cleEntete($('#filtre-engins').value), F = FILTRES, c = k => cleEntete(F[k]);
+    const liste = (engins || []).filter(e => {
+      const cs = e.provenance === 'propriete' ? (centresEngins.get(e.id) || []) : [];
+      return (!F.prov || e.provenance === F.prov)
+        && (F.cen === '' || (F.cen === '0' ? e.provenance === 'propriete' && !cs.length : cs.includes(Number(F.cen))))
+        && (!F.doc || etat[e.id] === F.doc)
+        && (!F.des || cleEntete(e.designation || '').includes(c('des')))
+        && (!F.mm || cleEntete([e.marque, e.modele].join(' ')).includes(c('mm')))
+        && (!F.ns || cleEntete(e.numero_serie || '').includes(c('ns')))
+        && (!F.cat || cleEntete((e.categories || []).join(' ')).includes(c('cat')))
+        && (!q || cleEntete([e.designation, e.marque, e.modele, e.numero_serie, e.proprietaire].join(' ')).includes(q));
+    });
+    let html = '';
+    if (!liste.length) html = '<tr><td colspan="8" class="vide">Aucun engin.</td></tr>';
+    else if (!separer) html = liste.map(ligne).join('');
+    else {
+      const g = new Map(); liste.forEach(e => groupesDe(e).forEach(n => g.set(n, [...(g.get(n) || []), e])));
+      const ordre = n => n.startsWith('CDT') ? 0 : n.startsWith('Propriété') ? 1 : n === 'Locations' ? 2 : 3;
+      html = [...g.entries()].sort((a, b) => ordre(a[0]) - ordre(b[0]) || a[0].localeCompare(b[0], 'fr')).map(([n, l]) =>
+        `<tr class="groupe-cdt"><td colspan="8"><b>${esc(n)}</b> <span class="aide">(${l.length})</span></td></tr>${l.map(ligne).join('')}`).join('');
+    }
+    $('#liste-engins').innerHTML = html;
   };
   $('#filtre-engins').addEventListener('input', afficher);
-  $('#filtre-prov').addEventListener('change', afficher);
-  $('#filtre-centre').addEventListener('change', afficher);
+  $('#sep-cdt').addEventListener('change', e => { separer = e.target.checked; afficher(); });
+  $$('[data-f]', zone).forEach(i => i.addEventListener(i.tagName === 'SELECT' ? 'change' : 'input', () => { FILTRES[i.dataset.f] = i.value; afficher(); }));
+  $('#filtres-raz').addEventListener('click', () => { Object.keys(FILTRES).forEach(k => { FILTRES[k] = ''; }); $$('[data-f]', zone).forEach(i => { i.value = ''; }); $('#filtre-engins').value = ''; afficher(); });
   afficher();
 }
 
