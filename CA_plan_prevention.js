@@ -185,14 +185,17 @@ function planPreventionDialogue(v, onLignes) {
   const nomTesteur = S.profil ? `${S.profil.prenom || ''} ${S.profil.nom || ''}`.trim() : '';
   let L = pdpLignes(v.categories, 'EU');
   const cats = (v.categories || []).map(c => `${c.referentiel_code} ${c.categorie_code}`).join(', ');
-  const sel = (cle, i, val, choix) => `<select data-k="${cle}" data-i="${i}" data-c="${cle === 'risques' && choix.length === 3 ? 'o' : 'q'}">${choix.map(c => `<option ${c === val ? 'selected' : ''}>${c}</option>`).join('')}</select>`;
-  const section = (cle, titre) => `<h4 class="titre-theme">${titre}</h4>${L[cle].map((r, i) => `<div class="pp-l"><input data-k="${cle}" data-i="${i}" data-c="t" value="${esc(r.t)}" placeholder="Intitulé de la ligne">
-      ${cle === 'risques' ? sel(cle, i, r.o, ['EU', 'EE', 'Coact.']) + `<input data-k="${cle}" data-i="${i}" data-c="m" value="${esc(r.m || '')}" placeholder="Mesures">` : ''}
-      <label class="aide">Qui ${`<select data-k="${cle}" data-i="${i}" data-c="q">${['EU', 'EE'].map(c => `<option ${c === r.q ? 'selected' : ''}>${c}</option>`).join('')}</select>`}</label>
-      <button type="button" data-sup="${cle}|${i}" title="Supprimer la ligne">✕</button></div>`).join('')}<button type="button" data-add="${cle}">+ Ajouter une ligne</button>`;
-  const rendreLignes = () => { o.querySelector('#pp-lignes').innerHTML = section('risques', '4. Risques liés à la coactivité (origine : EU, EE ou coactivité)') + section('phases', '5. Phases dangereuses et moyens de prévention') + section('instr', '6. Instructions, matériels, entretien, coordination'); };
+  const seg = (cle, i, c, val, choix) => `<span class="pp-seg">${choix.map(x => `<button type="button" data-seg="${c}" data-k="${cle}" data-i="${i}" data-v="${x}" class="${x === val ? 'on' : ''}">${x}</button>`).join('')}</span>`;
+  const ligneHtml = (cle, r, i) => `<div class="pp-l">
+      <textarea data-k="${cle}" data-i="${i}" data-c="t" rows="1" placeholder="Intitulé de la ligne">${esc(r.t)}</textarea>
+      ${cle === 'risques' ? `<div class="pp-r"><span class="pp-lb">Origine</span>${seg(cle, i, 'o', r.o, ['EU', 'EE', 'Coact.'])}</div>
+        <textarea class="pp-m" data-k="${cle}" data-i="${i}" data-c="m" rows="1" placeholder="Mesures à prendre">${esc(r.m || '')}</textarea>` : ''}
+      <div class="pp-r"><span class="pp-lb">Qui fait</span>${seg(cle, i, 'q', r.q, ['EU', 'EE'])}<button type="button" class="pp-sup" data-sup="${cle}|${i}" title="Supprimer la ligne">Supprimer</button></div></div>`;
+  const section = (cle, n, titre) => `<div class="pp-band"><b>${n}</b> ${titre}</div>${L[cle].map((r, i) => ligneHtml(cle, r, i)).join('')}<button type="button" class="pp-add" data-add="${cle}">+ Ajouter une ligne</button>`;
+  const ajuster = z => z.querySelectorAll('.pp-l textarea').forEach(x => { x.style.height = 'auto'; x.style.height = (x.scrollHeight + 2) + 'px'; });
+  const rendreLignes = () => { const z = o.querySelector('#pp-lignes'); z.innerHTML = section('risques', 4, 'Risques liés à la coactivité') + section('phases', 5, 'Phases dangereuses et moyens de prévention') + section('instr', 6, 'Instructions, matériels, entretien, coordination'); ajuster(z); };
   o.innerHTML = `<div class="modale"><div class="entete-modale"><h3>Plan de prévention et inspection commune</h3><button class="icone" type="button" id="pp-x">✕</button></div><div class="corps-modale"><form class="formulaire" id="pp-f">
-    <p class="aide">Les lignes ci-dessous sont proposées selon les catégories visées (${esc(cats || 'aucune')}). Choisis EU ou EE pour chaque ligne, modifie le texte, supprime ou ajoute des lignes. Ce que tu laisses vide reste vide dans le PDF : à relire par le chargé de sécurité avant signature.</p>
+    <p class="aide">Les lignes ci-dessous sont proposées selon les catégories visées (${esc(cats || 'aucune')}). Chaque ligne se lit comme dans le PDF : clique EU ou EE pour choisir qui fait, modifie le texte, supprime ou ajoute des lignes. Ce que tu laisses vide reste vide dans le PDF : à relire par le chargé de sécurité avant signature.</p>
     <label>Agence BFS <select name="centre">${centres.map((c, i) => `<option value="${i}">${esc(c.agence || c.nom)}</option>`).join('') || '<option value="">— à compléter à la main —</option>'}</select></label>
     <label>Représentant de l'entreprise utilisatrice <input name="repEu" value="${esc(v.contact_client || '')}"></label>
     <label>Chargé de sécurité de l'entreprise utilisatrice <input name="securiteEu"></label>
@@ -210,9 +213,10 @@ function planPreventionDialogue(v, onLignes) {
   brancherSignature(o, 'sig-bfs'); brancherSignature(o, 'sig-cli');
   const fermer = () => o.remove(); o.querySelector('#pp-x').onclick = fermer; o.querySelector('#pp-fermer').onclick = fermer;
   const maj = e => { const x = e.target; if (x.dataset.k) L[x.dataset.k][Number(x.dataset.i)][x.dataset.c] = x.value; };
-  o.addEventListener('input', maj); o.addEventListener('change', maj);
+  o.addEventListener('input', e => { maj(e); if (e.target.tagName === 'TEXTAREA') { e.target.style.height = 'auto'; e.target.style.height = (e.target.scrollHeight + 2) + 'px'; } }); o.addEventListener('change', maj);
   o.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.seg) { L[b.dataset.k][Number(b.dataset.i)][b.dataset.seg] = b.dataset.v; b.parentNode.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); return; }
     if (b.dataset.sup) { const [k, i] = b.dataset.sup.split('|'); L[k].splice(Number(i), 1); rendreLignes(); }
     if (b.dataset.add) { L[b.dataset.add].push(b.dataset.add === 'risques' ? { t: '', o: 'EU', m: '', q: 'EU' } : { t: '', q: 'EU' }); rendreLignes(); }
   });
