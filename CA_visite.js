@@ -96,6 +96,29 @@ function etatDocsVisite(pts, fichiers, extra = {}) {
   return { manquants, attente };
 }
 
+/* ===== Charges à prévoir et capacité minimale d'engin : règles administrables (tables visite_regles_engin / visite_types_charge) ===== */
+const REGLES_VISITE = { engins: [], types: [] };
+async function chargerReglesVisite() {
+  try {
+    const [a, b] = await Promise.all([sb.from('visite_regles_engin').select('*'), sb.from('visite_types_charge').select('*').eq('actif', true).order('ordre')]);
+    REGLES_VISITE.engins = a.data || []; REGLES_VISITE.types = b.data || [];
+  } catch (e) { /* règles indisponibles : la visite reste utilisable sans le bloc charges */ }
+}
+const regleEngin = (r, c) => REGLES_VISITE.engins.find(x => x.referentiel_code === r && x.categorie_code === c) || null;
+const typesCharge = (r, c) => REGLES_VISITE.types.filter(x => x.referentiel_code === r && x.categorie_code === c);
+const fmtKg = n => Number(n).toLocaleString('fr-FR');
+/** Une ligne de charge est conforme si sa masse (et sa hauteur / longueur) atteint le minimum du type, par rapport à la capacité de l'engin. */
+function ligneChargeOk(t, l, cap) {
+  const kg = Number(l.kg) || 0;
+  if (!kg) return false;
+  if (t.pct_min != null && !(cap > 0 && kg * 100 >= Number(t.pct_min) * cap)) return false;
+  if (t.hauteur_min != null && !(Number(l.h) >= Number(t.hauteur_min))) return false;
+  if (t.longueur_min != null && !(Number(l.l) >= Number(t.longueur_min))) return false;
+  return true;
+}
+/** Catégories de la visite dont la capacité réelle (engin livré) n'est pas encore confirmée : bloquant pour la formation. */
+const capaciteAConfirmer = points => Object.entries((points || {})._charges || {}).filter(([, st]) => !Number(st.reel)).map(([k]) => k.replace('|', ' '));
+
 async function visitePrealableOk(session = S.session) {
   if (!session || session.lieu_type !== 'client') return true;
   if (!session.visite_id) return false;
@@ -107,7 +130,7 @@ async function statutVisiteHtml(session) {
   if (session.lieu_type !== 'client') return '';
   const { data } = session.visite_id ? await sb.from('visites_prealables').select('conforme, date_visite, client, points, fichiers').eq('id', session.visite_id).maybeSingle() : { data: null };
   const etat = data?.conforme ? ['ok', 'Repérage conforme' + (data.date_visite ? ' (' + dateFr(data.date_visite) + ')' : '')]
-    : data ? (() => { const d = etatDocsVisite(data.points || {}, data.fichiers); const n = d.attente.length + d.manquants.length; return n ? ['avertissement', `Repérage fait — ${n} document(s) à recevoir : pratique bloquée`] : ['avertissement', 'Repérage incomplet / non conforme']; })() : ['ko', 'Aucun repérage rattaché — pratique bloquée'];
+    : data ? (() => { const d = etatDocsVisite(data.points || {}, data.fichiers); const n = d.attente.length + d.manquants.length + capaciteAConfirmer(data.points).length; return n ? ['avertissement', `Repérage fait — ${n} élément(s) à recevoir ou à confirmer (documents, capacité de l'engin) : pratique bloquée`] : ['avertissement', 'Repérage incomplet / non conforme']; })() : ['ko', 'Aucun repérage rattaché — pratique bloquée'];
   return `<span class="etat ${etat[0]}">${esc(etat[1])}</span>`;
 }
 
@@ -143,7 +166,7 @@ async function rendreReperages(zone) {
     ${(data || []).length ? `<table class="table"><thead><tr><th>Client</th><th>Site</th><th>Date</th><th>Catégories</th><th>État</th><th></th></tr></thead><tbody>
       ${data.map(v => `<tr><td>${esc(v.client) || '—'}</td><td>${esc(v.adresse_site) || '—'}</td><td>${v.date_visite ? dateFr(v.date_visite) : '—'}</td>
         <td>${(v.categories || []).map(c => esc(c.referentiel_code + ' ' + c.categorie_code)).join(', ') || '—'}</td>
-        <td><span class="etat ${v.conforme ? 'ok' : 'avertissement'}">${v.conforme ? 'Conforme' : (() => { const d = etatDocsVisite(v.points || {}, v.fichiers); return d.attente.length ? 'Documents à recevoir (' + d.attente.length + ')' : 'Non conforme / incomplet'; })()}</span></td>
+        <td><span class="etat ${v.conforme ? 'ok' : 'avertissement'}">${v.conforme ? 'Conforme' : (() => { const d = etatDocsVisite(v.points || {}, v.fichiers); const nc = d.attente.length + capaciteAConfirmer(v.points).length; return nc ? 'À recevoir / confirmer (' + nc + ')' : 'Non conforme / incomplet'; })()}</span></td>
         <td><button class="lien" onclick="ouvrirFicheVisite('${v.id}',false)">Ouvrir</button></td></tr>`).join('')}</tbody></table>`
       : '<p class="aide">Aucun repérage. Fais-en un avant de proposer des tests chez un client : il sera ensuite rattachable à la session.</p>'}</div>`;
 }
@@ -151,11 +174,13 @@ async function rendreReperages(zone) {
 /** Fiche de repérage (id = null : nouveau). pourSession : rattache le repérage à la session courante à l'enregistrement. */
 async function ouvrirFicheVisite(id, pourSession) {
   const s = pourSession ? S.session : null;
+  await chargerReglesVisite();
   const { data: v } = id ? await sb.from('visites_prealables').select('*').eq('id', id).maybeSingle() : { data: null };
   let sessCats = [];
   if (s && !v) sessCats = ((await sb.from('session_categories').select('referentiel_code, categorie_code').eq('session_id', s.id)).data) || [];
   const visite = v || { client: s?.entreprise || '', points: {}, surfaces: {}, fichiers: [], categories: sessCats, date_visite: new Date().toISOString().slice(0, 10), adresse_site: '', contact_client: '', observations: '' };
   const pts = { ...(visite.points || {}) }, surf = { ...(visite.surfaces || {}) };
+  const chg = JSON.parse(JSON.stringify(pts._charges || {}));   // état des charges : { 'R489|1A': { prev, reel, lignes: [{ code, nb, kg, h, l }] } }
   let cats = [...(visite.categories || [])];
   const peutEcrire = ['formateur', 'admin'].includes(S.profil?.role) && !(s && s.statut === 'cloturee');
   const dis = peutEcrire ? '' : 'disabled';
@@ -171,12 +196,47 @@ async function ouvrirFicheVisite(id, pourSession) {
         ${peutEcrire ? `<button type="button" data-doc-add="${esc(cle)}" data-mode="file">📎 Charger un document</button> <button type="button" data-doc-add="${esc(cle)}" data-mode="photo">📷 Prendre en photo</button>
         <label class="case"><input type="checkbox" data-pt="${esc(cle)}" ${pts[cle + '_plus_tard'] ? 'checked' : ''}> Document transmis ultérieurement</label>` : ''}
         <span class="aide" data-doc-liste="${esc(cle)}"></span></div>` : ''}</div>`;
+  const stCharge = (cle, r, c) => {
+    if (!chg[cle]) { const reg = regleEngin(r, c); chg[cle] = { prev: reg && reg.capacite_min_kg ? Math.ceil(Number(reg.capacite_min_kg)) : '', reel: '', lignes: typesCharge(r, c).map(t => ({ code: t.code, nb: t.nb_requis, kg: '', h: '', l: '' })) }; }
+    return chg[cle];
+  };
+  const typesChargeHtml = (cle, r, c) => {
+    const s = stCharge(cle, r, c);
+    return typesCharge(r, c).map(t => {
+      const exig = [t.pct_min != null ? `≥ ${t.pct_min} % de la capacité` : 'masse à indiquer', t.hauteur_min != null ? `hauteur ≥ ${String(t.hauteur_min).replace('.', ',')} m` : '', t.longueur_min != null ? `longueur ≥ ${String(t.longueur_min).replace('.', ',')} m` : '', `${t.nb_requis} charge(s) exigée(s)`].filter(Boolean).join(' · ');
+      const lignes = s.lignes.map((l, i) => l.code !== t.code ? '' : `<div class="vp-ch" data-i="${i}">
+          <span class="st"><button type="button" data-cn="-" data-cle="${esc(cle)}" data-i="${i}" ${dis} aria-label="Moins">−</button><b>${Number(l.nb) || 1}</b><button type="button" data-cn="+" data-cle="${esc(cle)}" data-i="${i}" ${dis} aria-label="Plus">+</button></span>
+          <label>× masse (kg) <input type="number" min="0" step="any" data-cl="kg" data-cle="${esc(cle)}" data-i="${i}" value="${esc(l.kg)}" ${dis}></label>
+          ${t.hauteur_min != null ? `<label>hauteur (m) <input type="number" min="0" step="any" data-cl="h" data-cle="${esc(cle)}" data-i="${i}" value="${esc(l.h)}" ${dis}></label>` : ''}
+          ${t.longueur_min != null ? `<label>longueur (m) <input type="number" min="0" step="any" data-cl="l" data-cle="${esc(cle)}" data-i="${i}" value="${esc(l.l)}" ${dis}></label>` : ''}
+          ${peutEcrire ? `<button type="button" data-ccalc="${i}" data-cle="${esc(cle)}" title="Calculer la masse à partir des dimensions">🧮 Calculer</button>` : ''}
+          <span class="bd" data-res="${esc(cle)}|${i}"></span>
+          ${l.note ? `<span class="aide" style="flex-basis:100%">${esc(l.note)}</span>` : ''}
+          ${peutEcrire && s.lignes.filter(x => x.code === t.code).length > 1 ? `<button type="button" data-cx="${i}" data-cle="${esc(cle)}" aria-label="Supprimer la ligne">✕</button>` : ''}</div>`).join('');
+      return `<div class="vp-type"><div class="vp-type-t"><b>${esc(t.libelle)}</b> <span class="aide">${esc(exig)}</span> <span class="bd" data-cpt="${esc(cle)}|${esc(t.code)}"></span></div>
+        <div class="aide" data-cmin="${esc(cle)}|${esc(t.code)}"></div>${lignes}
+        ${peutEcrire ? `<div class="vp-doc"><button type="button" data-ca="${esc(t.code)}" data-cle="${esc(cle)}">+ Ajouter une ligne</button>
+          <button type="button" data-cph="${esc(cle)}|${esc(t.code)}" data-mode="photo">📷 Photo des charges</button><span class="aide" data-cph-etat="${esc(cle)}|${esc(t.code)}"></span></div>` : ''}</div>`;
+    }).join('');
+  };
+  const chargesHtml = (cle, r, c) => {
+    const types = typesCharge(r, c); if (!types.length) return '';
+    const reg = regleEngin(r, c), s = stCharge(cle, r, c), lib = (reg && reg.libelle_capacite) || 'Capacité nominale';
+    return `<div class="vp-charges"><h5 class="titre-theme">Charges à prévoir (annexe 4) ${peutEcrire ? '<button type="button" data-ccalc="libre" data-cle="' + esc(cle) + '">🧮 Calculateur de masse</button>' : ''}</h5>
+      ${reg && reg.note ? `<p class="aide">Engin attendu : ${esc(reg.note)}.</p>` : ''}
+      <div class="vp-cap">
+        <label>${esc(lib)} prévisible (kg) <input type="number" min="0" step="any" data-cc="prev" data-cle="${esc(cle)}" value="${esc(s.prev)}" ${dis}></label>
+        <label>${esc(lib)} réelle, à la livraison de l'engin (kg) <input type="number" min="0" step="any" data-cc="reel" data-cle="${esc(cle)}" value="${esc(s.reel)}" placeholder="vide tant que l'engin n'est pas connu" ${dis}></label>
+        <div class="full"><span class="bd" data-cap-etat="${esc(cle)}"></span> <span class="aide" data-cap-aide="${esc(cle)}"></span></div></div>
+      <div data-chg-types="${esc(cle)}">${typesChargeHtml(cle, r, c)}</div></div>`;
+  };
   const blocCategories = () => cats.map(c => {
     const ex = exigenceCategorie(c.referentiel_code, c.categorie_code), cle = c.referentiel_code + '|' + c.categorie_code;
     return `<fieldset><legend>${esc(c.referentiel_code)} ${esc(c.categorie_code)} <span class="aide">${esc(libCat(c.referentiel_code, c.categorie_code))}</span></legend>
       ${ex.surface ? `<label>Surface de la zone d'évolution relevée (m²) — minimum ${ex.surface} m² <input type="number" step="1" min="0" data-surf="${esc(cle)}" value="${esc(surf[cle] ?? '')}" ${dis} style="width:120px">
         <span class="aide" data-surf-etat="${esc(cle)}"></span></label>` : ''}
-      ${ex.lignes.map((l, i) => ligne('cat:' + cle + ':' + i, l, null, false)).join('')}</fieldset>`; }).join('') || '<p class="aide">Coche au moins une catégorie visée.</p>';
+      ${ex.lignes.map((l, i) => ligne('cat:' + cle + ':' + i, l, null, false)).join('')}
+      ${chargesHtml(cle, c.referentiel_code, c.categorie_code)}</fieldset>`; }).join('') || '<p class="aide">Coche au moins une catégorie visée.</p>';
 
   ouvrirModale(s ? `Visite préalable — ${s.nom}` : 'Repérage client', `
     <form id="form-visite" class="formulaire">
@@ -218,15 +278,89 @@ async function ouvrirFicheVisite(id, pourSession) {
       }
       ex.lignes.forEach((l, i) => { tot++; if (!pts['cat:' + cle + ':' + i]) manques.push(`${cle} : ${l}`); });
     });
+    const ch = evalCharges(); tot += ch.tot; manques.push(...ch.manques);
     tot++; if (!f.contact_client.value.trim()) manques.push('Personne rencontrée chez le client');
-    const dd = etatDocsVisite(pts, visite.fichiers, attente), lib = l => l.map(libPointVisite).map(x => x.split(' : ')[0].slice(0, 60)).join(' ; ');
-    $('#bilan-visite').className = 'bilan-visite ' + (manques.length || dd.manquants.length || dd.attente.length ? 'ko' : 'ok');
+    const dd = etatDocsVisite(pts, visite.fichiers, attente), ch2 = evalCharges(), lib = l => l.map(libPointVisite).map(x => x.split(' : ')[0].slice(0, 60)).join(' ; ');
+    $('#bilan-visite').className = 'bilan-visite ' + (manques.length || dd.manquants.length || dd.attente.length || ch2.attenteCap.length ? 'ko' : 'ok');
     $('#bilan-visite').innerHTML = `<b>${tot - manques.length} / ${tot} validés</b>${manques.length ? ` — ⚠ ${manques.length} point(s) restent à valider.` : ' — ✔ tous les points sont validés.'}`
       + (dd.manquants.length ? `<br>📎 Document à joindre, ou à cocher « transmis ultérieurement » : ${esc(lib(dd.manquants))}` : '')
       + (dd.attente.length ? `<br>⏳ ${dd.attente.length} document(s) à recevoir (${esc(lib(dd.attente))}) : l'inspection peut se terminer, mais <b>la formation reste bloquée</b> tant qu'ils ne sont pas joints.` : '')
-      + (!manques.length && !dd.manquants.length && !dd.attente.length ? '<br>✔ le site pourra être déclaré conforme à l’enregistrement.' : '');
-    return manques.length === 0 && !dd.manquants.length && !dd.attente.length;
+      + (ch2.attenteCap.length ? `<br>⚖ Capacité réelle de l'engin à confirmer à la livraison (${esc(ch2.attenteCap.join(' ; '))}) : <b>la formation reste bloquée</b> jusque-là.` : '')
+      + (!manques.length && !dd.manquants.length && !dd.attente.length && !ch2.attenteCap.length ? '<br>✔ le site pourra être déclaré conforme à l’enregistrement.' : '');
+    return manques.length === 0 && !dd.manquants.length && !dd.attente.length && !ch2.attenteCap.length;
   };
+  function evalCharges() {
+    const manques = [], attenteCap = []; let tot = 0;
+    cats.forEach(c => {
+      const types = typesCharge(c.referentiel_code, c.categorie_code); if (!types.length) return;
+      const cle = c.referentiel_code + '|' + c.categorie_code, st = chg[cle]; if (!st) return;
+      const reg = regleEngin(c.referentiel_code, c.categorie_code), cap = Number(st.reel) || Number(st.prev) || 0;
+      tot++;
+      if (!cap) manques.push(`${cle} : capacité nominale prévisible à renseigner`);
+      else if (reg && reg.capacite_min_kg != null && cap < Number(reg.capacite_min_kg)) manques.push(`${cle} : capacité ${fmtKg(cap)} kg inférieure au minimum (${fmtKg(reg.capacite_min_kg)} kg) : engin non représentatif`);
+      else if (reg && reg.capacite_max_kg != null && cap > Number(reg.capacite_max_kg)) manques.push(`${cle} : capacité ${fmtKg(cap)} kg supérieure au maximum de la catégorie (${fmtKg(reg.capacite_max_kg)} kg)`);
+      if (!Number(st.reel)) attenteCap.push(c.referentiel_code + ' ' + c.categorie_code);
+      types.forEach(t => {
+        tot++;
+        const n = st.lignes.filter(l => l.code === t.code && ligneChargeOk(t, l, cap)).reduce((a, l) => a + (Number(l.nb) || 0), 0);
+        if (n < t.nb_requis) manques.push(`${cle} : ${t.libelle} (${n}/${t.nb_requis})`);
+      });
+    });
+    return { manques, attenteCap, tot };
+  }
+  /** Met à jour badges, compteurs et masses minimales d'une catégorie sans reconstruire les champs en cours de saisie. */
+  const majCharges = cle => {
+    const [r, c] = cle.split('|'), st = chg[cle], types = typesCharge(r, c); if (!st || !types.length) return;
+    const reg = regleEngin(r, c), cap = Number(st.reel) || Number(st.prev) || 0, set = (sel, txt, cls) => { const e = f.querySelector(sel); if (e) { e.textContent = txt; if (cls !== undefined) e.className = 'bd ' + cls; } };
+    let capOk = cap > 0, aide = '';
+    if (!cap) aide = 'Renseigne la capacité prévisible pour calculer les minimums.';
+    else if (reg && reg.capacite_min_kg != null && cap < Number(reg.capacite_min_kg)) { capOk = false; aide = `Inférieure au minimum de la catégorie (${fmtKg(reg.capacite_min_kg)} kg) : engin non représentatif.`; }
+    else if (reg && reg.capacite_max_kg != null && cap > Number(reg.capacite_max_kg)) { capOk = false; aide = `Supérieure au maximum de la catégorie (${fmtKg(reg.capacite_max_kg)} kg).`; }
+    else if (Number(st.reel)) aide = Number(st.reel) === Number(st.prev) ? 'Conforme à la prévision.' : 'Le calcul est refait sur la capacité réelle.';
+    else aide = 'À confirmer à la livraison de l\'engin : ça relance le calcul.';
+    set(`[data-cap-etat="${cle}"]`, !capOk ? '✗ Capacité à corriger' : Number(st.reel) ? `Capacité réelle confirmée : ${fmtKg(st.reel)} kg` : 'Calcul sur la capacité prévisible', !capOk ? 'ko' : Number(st.reel) ? 'ok' : 'wa');
+    set(`[data-cap-aide="${cle}"]`, aide);
+    types.forEach(t => {
+      const lignes = st.lignes.map((l, i) => [l, i]).filter(([l]) => l.code === t.code);
+      let n = 0;
+      lignes.forEach(([l, i]) => { const ok = ligneChargeOk(t, l, cap), pc = cap && Number(l.kg) ? Math.round(1000 * Number(l.kg) / cap) / 10 : 0; if (ok) n += Number(l.nb) || 0;
+        set(`[data-res="${cle}|${i}"]`, t.pct_min != null ? `${fmtKg(pc)} % ${ok ? '✓' : '✗'}` : (ok ? '✓' : '✗'), ok ? 'ok' : 'ko'); });
+      set(`[data-cpt="${cle}|${t.code}"]`, `${n} / ${t.nb_requis}`, n >= t.nb_requis ? 'ok' : 'ko');
+      set(`[data-cmin="${cle}|${t.code}"]`, t.pct_min != null && cap ? `Masse minimale à prévoir par charge : ${fmtKg(Math.ceil(cap * Number(t.pct_min) / 100))} kg (${t.pct_min} % de ${fmtKg(cap)} kg)` : '');
+      const nbPh = (visite.fichiers || []).filter(x => x.point === `ch|${cle}|${t.code}`).length + (attente[`ch|${cle}|${t.code}`] || []).length;
+      set(`[data-cph-etat="${cle}|${t.code}"]`, nbPh ? `${nbPh} photo(s)` : '');
+    });
+  };
+  const majToutCharges = () => cats.forEach(c => majCharges(c.referentiel_code + '|' + c.categorie_code));
+  const rendreTypes = cle => { const [r, c] = cle.split('|'), z = f.querySelector(`[data-chg-types="${cle}"]`); if (z) z.innerHTML = typesChargeHtml(cle, r, c); majCharges(cle); evaluer(); };
+  f.addEventListener('input', e => {
+    const t = e.target, cle = t.dataset.cle; if (!cle || !chg[cle]) return;
+    if (t.dataset.cc) chg[cle][t.dataset.cc] = t.value;
+    else if (t.dataset.cl) chg[cle].lignes[Number(t.dataset.i)][t.dataset.cl] = t.value;
+    else return;
+    majCharges(cle); evaluer();
+  });
+  f.addEventListener('click', e => {
+    const b = e.target.closest('[data-cn],[data-cx],[data-ca],[data-cph],[data-ccalc]'); if (!b) return;
+    const cle = b.dataset.cle || (b.dataset.cph || '').split('|').slice(0, 2).join('|');
+    if (b.dataset.ccalc) {
+      if (b.dataset.ccalc === 'libre') return ouvrirCalculCharge({ titre: 'Calculateur de masse' });
+      const i = Number(b.dataset.ccalc), l = chg[cle].lignes[i], t = typesCharge(...cle.split('|')).find(x => x.code === l.code) || {};
+      return ouvrirCalculCharge({ titre: `Calculer les masses — ${t.libelle || ''}`, type: t, cap: Number(chg[cle].reel) || Number(chg[cle].prev) || 0, onUse: res => {
+        // 1re charge : remplace la ligne courante ; les suivantes créent de nouvelles lignes du même type.
+        const lignes = res.map(r => ({ code: l.code, nb: r.nb, kg: r.kg, h: t.hauteur_min != null && r.h != null ? r.h : '', l: t.longueur_min != null && r.l != null ? r.l : '', note: r.note }));
+        chg[cle].lignes.splice(i, 1, ...lignes); rendreTypes(cle); } });
+    }
+    if (b.dataset.cn) { const l = chg[cle].lignes[Number(b.dataset.i)]; l.nb = Math.max(1, (Number(l.nb) || 1) + (b.dataset.cn === '+' ? 1 : -1)); rendreTypes(cle); }
+    else if (b.dataset.cx) { chg[cle].lignes.splice(Number(b.dataset.cx), 1); rendreTypes(cle); }
+    else if (b.dataset.ca) { chg[cle].lignes.push({ code: b.dataset.ca, nb: 1, kg: '', h: '', l: '' }); rendreTypes(cle); }
+    else if (b.dataset.cph) {
+      const k = 'ch|' + b.dataset.cph, inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = 'image/*,application/pdf'; inp.multiple = true; inp.setAttribute('capture', 'environment');
+      inp.addEventListener('change', () => { (attente[k] = attente[k] || []).push(...inp.files); majCharges(cle); });
+      inp.click();
+    }
+  });
   const brancher = zone => {
     $$('[data-p]', zone).forEach(i => i.addEventListener('change', () => { pts[i.dataset.p] = i.checked; i.closest('.adeq-ligne')?.classList.toggle('ok', i.checked); evaluer(); }));
     $$('[data-surf]', zone).forEach(i => i.addEventListener('input', () => { surf[i.dataset.surf] = i.value; evaluer(); }));
@@ -236,7 +370,7 @@ async function ouvrirFicheVisite(id, pourSession) {
     const [r, c] = i.dataset.cat.split('|');
     cats = cats.filter(x => !(x.referentiel_code === r && x.categorie_code === c));
     if (i.checked) cats.push({ referentiel_code: r, categorie_code: c });
-    $('#vp-exig').innerHTML = blocCategories(); brancher($('#vp-exig')); evaluer();
+    $('#vp-exig').innerHTML = blocCategories(); brancher($('#vp-exig')); majToutCharges(); evaluer();
   }));
   const majDoc = k => { const z = $(`[data-doc-liste="${k}"]`, f), n = (attente[k] || []).length; if (z) z.textContent = n ? `${n} fichier(s) prêt(s) à l'envoi : ${attente[k].map(x => x.name).join(', ')}` : ''; };
   $$('[data-doc-add]', f).forEach(b => b.addEventListener('click', () => {
@@ -246,6 +380,7 @@ async function ouvrirFicheVisite(id, pourSession) {
     inp.click(); }));
   $$('[data-pt]', f).forEach(i => i.addEventListener('change', () => {
     pts[i.dataset.pt + '_plus_tard'] = i.checked; const l = i.closest('.adeq-ligne'); if (l && !pts[i.dataset.pt]) l.classList.toggle('attente', i.checked); evaluer(); }));
+  majToutCharges();
   f.pieces?.addEventListener('change', evaluer); f.contact_client.addEventListener('input', evaluer);
   evaluer();
 
@@ -264,6 +399,8 @@ async function ouvrirFicheVisite(id, pourSession) {
         const refs = await envoyerPhotosSurDrive({ files: fs }, ['Repérages clients', f.client.value.trim() || 'Client'], 'visite_' + k);
         fichiers = fichiers.concat(refs.map(r => ({ ...r, point: k })));
       }
+      Object.keys(chg).forEach(k => { if (!cats.some(c => c.referentiel_code + '|' + c.categorie_code === k)) delete chg[k]; });
+      pts._charges = chg;
       const ligneBase = {
         client: f.client.value.trim() || null, date_visite: f.date_visite.value || null, visiteur_id: S.profil.id,
         contact_client: f.contact_client.value.trim() || null, adresse_site: f.adresse_site.value.trim() || null, categories: cats,

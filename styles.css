@@ -929,3 +929,18 @@ mark { background: #ffe58a; padding: 0 1px; border-radius: 2px; }
 .vp-doc button { padding: 6px 10px; font-size: 13px; }
 .adeq-ligne.attente { background: #fff4dc; border-left: 4px solid #e0a800; padding-left: 6px; }
 .adeq-ligne.attente label > span::before { content: '⏳ '; }
+
+/* Visite préalable : charges à prévoir */
+.vp-charges { margin-top: 10px; padding-top: 6px; border-top: 1px dashed var(--border, #ccc); }
+.vp-cap { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; background: #f4f4f1; border-radius: 8px; padding: 8px 10px; margin: 6px 0; }
+.vp-cap label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.vp-cap .full { grid-column: 1 / -1; }
+.vp-type { padding: 6px 0; border-top: 1px solid #eee; }
+.vp-ch { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 4px 0 4px 6px; }
+.vp-ch label { display: flex; flex-direction: column; font-size: 12px; gap: 2px; }
+.vp-ch input { width: 100px; }
+.vp-ch .st { display: inline-flex; align-items: center; gap: 4px; }
+.vp-ch .st button { width: 30px; padding: 4px 0; }
+.bd { display: inline-block; padding: 2px 8px; border-radius: 8px; font-size: 12px; font-weight: 600; background: #eee; }
+.bd.ok { background: #e1f3e6; color: #1c5d2e; } .bd.ko { background: #fbe4e4; color: #a32121; } .bd.wa { background: #fff1d1; color: #7a5200; }
+@media (max-width: 600px) { .vp-cap { grid-template-columns: 1fr; } }

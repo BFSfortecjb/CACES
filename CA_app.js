@@ -76,10 +76,10 @@ const ONGLETS = {
 };
 // Libellés des écrans accessibles en sous-onglet
 const LIBELLE_ECRAN = { tableaubord: 'Tableau de bord', organisme: 'Réglages', testeurs: 'Testeurs & UT', qualite: 'Qualité', categories: 'Catégories', fise: 'Catalogue FISE',
-  grilles: 'Grilles pratiques', comptes: 'Comptes', motsdepasse: 'Mots de passe', moncompte: 'Mes paramètres', mesdocs: 'Mes documents', messtats: 'Mes statistiques', docqualite: 'Documents', faqcaces: 'FAQ CACES®' };
+  grilles: 'Grilles pratiques', reglesvisite: 'Règles de visite', comptes: 'Comptes', motsdepasse: 'Mots de passe', moncompte: 'Mes paramètres', mesdocs: 'Mes documents', messtats: 'Mes statistiques', docqualite: 'Documents', faqcaces: 'FAQ CACES®' };
 // Sous-onglets de chaque groupe (onglet principal)
 const GROUPES_ONGLETS = {
-  organisme: ['tableaubord', 'organisme', 'testeurs', 'qualite', 'categories', 'fise', 'grilles', 'comptes', 'motsdepasse'],
+  organisme: ['tableaubord', 'organisme', 'testeurs', 'qualite', 'categories', 'fise', 'grilles', 'reglesvisite', 'comptes', 'motsdepasse'],
   moncompte: ['moncompte', 'messtats', 'mesdocs', 'grilles'],
   docqualite: ['docqualite', 'faqcaces'],
 };
@@ -130,6 +130,7 @@ const RENDU = {
   session:      z => (typeof rendreDetailSession === 'function' ? rendreDetailSession : rendreAVenir('Session'))(z),
   banque:       z => (typeof rendreBanque === 'function' ? rendreBanque : rendreAVenir('Banque de questions'))(z),
   grilles:      z => (typeof rendreGrilles === 'function' ? rendreGrilles : rendreAVenir('Grilles pratiques'))(z),
+  reglesvisite: z => (typeof rendreReglesVisite === 'function' ? rendreReglesVisite : rendreAVenir('Règles de visite'))(z),
   fise:         z => (typeof rendreCatalogueFise === 'function' ? rendreCatalogueFise : rendreAVenir('Catalogue FISE'))(z),
   categories:   z => (typeof rendreCategories === 'function' ? rendreCategories : rendreAVenir('Catégories'))(z),
   testeurs:     z => (typeof rendreTesteurs === 'function' ? rendreTesteurs : rendreAVenir('Testeurs & UT'))(z),
