@@ -24,6 +24,20 @@ const GROUPES_ADEQUATION = [
   ]},
 ];
 const TOUS_POINTS_ADEQUATION = GROUPES_ADEQUATION.flatMap(g => g.points.map(p => p[0]));
+/** Groupe(s) propres à la session en cours (mesures du plan de prévention du site client) : lu aussi par la fiche de non-conformité. */
+let ADEQ_EXTRA = [];
+/** Mesures du plan de prévention à contrôler le jour du test (session chez le client dont la visite contient un plan de prévention généré). */
+async function groupePlanPrevention() {
+  try {
+    if (!S.session || S.session.lieu_type !== 'client' || !S.session.visite_id) return [];
+    const { data } = await sb.from('visites_prealables').select('points').eq('id', S.session.visite_id).maybeSingle();
+    const l = data && data.points && data.points._pdp; if (!l) return [];
+    const pts = [];
+    (l.phases || []).forEach((r, i) => r.t && pts.push(['pdp_ph' + i, `[${r.q}] ${r.t}`, null]));
+    (l.instr || []).forEach((r, i) => r.t && pts.push(['pdp_in' + i, `[${r.q}] ${r.t}`, null]));
+    return pts.length ? [{ titre: 'Plan de prévention du site — mesures à vérifier le jour du test (EU = client, EE = BFS)', points: pts }] : [];
+  } catch (e) { return []; }   // plan indisponible : l'examen reste utilisable avec les points de base
+}
 
 /** Dessine la check-list d'adéquation dans `cible`. onFini() est appelé après enregistrement. */
 async function rendreAdequation(cible, sessionId, engin, existante, onFini) {
@@ -31,17 +45,19 @@ async function rendreAdequation(cible, sessionId, engin, existante, onFini) {
   const nc = { ...(existante?.non_conformite || {}) };
   let enBloc = !!existante?.saisie_en_bloc, observation = existante?.observation || '';
   const libelle = [engin.designation, engin.marque, engin.modele].filter(Boolean).join(' ');
+  ADEQ_EXTRA = await groupePlanPrevention();
+  const groupes = [...GROUPES_ADEQUATION, ...ADEQ_EXTRA], tous = groupes.flatMap(g => g.points.map(p => p[0]));
   function dessiner() {
-    const manque = TOUS_POINTS_ADEQUATION.filter(k => !pts[k]);
+    const manque = tous.filter(k => !pts[k]);
     cible.innerHTML = `
       <section class="adeq">
         <h3>Examen d'adéquation — ${esc(libelle)} <span class="aide">(${esc(engin.numero_serie || '')})</span></h3>
-        ${GROUPES_ADEQUATION.map(g => `<h4 class="titre-theme">${esc(g.titre)}</h4>
+        ${groupes.map(g => `<h4 class="titre-theme">${esc(g.titre)}</h4>
           ${g.points.map(([k, lib, aide]) => `<div class="adeq-ligne ${pts[k] ? 'ok' : ''}">
             <label><input type="checkbox" data-k="${k}" ${pts[k] ? 'checked' : ''}> <span>${esc(lib)}</span></label>
             ${aide ? `<button type="button" class="icone" data-aide="${k}" title="Aide">ℹ</button>` : ''}
             <div class="adeq-aide" id="aide-${k}" hidden>${esc(aide || '')}</div></div>`).join('')}`).join('')}
-        <div class="adeq-bloc"><button type="button" id="adeq-tout">☑ Tout est conforme</button>
+        <div class="adeq-bloc">
           <label class="aide">Observation (facultatif) <input type="text" id="adeq-obs" value="${esc(observation)}" maxlength="300" placeholder="ex. engin vérifié à 8 h 15"></label></div>
         ${manque.length ? `<div class="adeq-nc"><b>En cas de non-conformité :</b> appeler immédiatement votre référent technique et responsable de site.
           <label><input type="checkbox" data-nc="traitee" ${nc.traitee ? 'checked' : ''}> Non-conformité traitée immédiatement</label>
@@ -49,10 +65,11 @@ async function rendreAdequation(cible, sessionId, engin, existante, onFini) {
           <button type="button" id="adeq-fiche-nc">📄 Générer la fiche de non-conformité (PDF)</button></div>` : ''}
         <div class="pied-modale">
           <button type="button" id="adeq-annuler">Retour</button>
+          <button type="button" id="adeq-tout" title="Coche tous les points et enregistre l'examen">☑ Tout est conforme — valider</button>
           <button type="button" class="principal" id="adeq-valider">${manque.length ? 'Enregistrer (test bloqué)' : 'Valider : examen d\'adéquation OUI'}</button></div>
       </section>`;
     $$('[data-k]', cible).forEach(i => i.addEventListener('change', () => { pts[i.dataset.k] = i.checked; enBloc = false; dessiner(); }));
-    $('#adeq-tout', cible).addEventListener('click', () => { TOUS_POINTS_ADEQUATION.forEach(k => { pts[k] = true; }); enBloc = true; dessiner(); });
+    $('#adeq-tout', cible).addEventListener('click', () => { tous.forEach(k => { pts[k] = true; }); enBloc = true; dessiner(); $('#adeq-valider', cible).click(); });
     $('#adeq-obs', cible).addEventListener('input', e => { observation = e.target.value; });
     $$('[data-nc]', cible).forEach(i => i.addEventListener('change', () => { nc[i.dataset.nc] = i.checked; }));
     $$('[data-aide]', cible).forEach(b => b.addEventListener('click', () => { const e = $('#aide-' + b.dataset.aide, cible); e.hidden = !e.hidden; }));
@@ -62,7 +79,7 @@ async function rendreAdequation(cible, sessionId, engin, existante, onFini) {
     });
     $('#adeq-annuler', cible).addEventListener('click', () => onFini(false));
     $('#adeq-valider', cible).addEventListener('click', async () => {
-      const conforme = !TOUS_POINTS_ADEQUATION.some(k => !pts[k]);
+      const conforme = !tous.some(k => !pts[k]);
       if (!conforme && !(nc.traitee && nc.fiche))
         return toast('Point(s) non conforme(s) : coche « traitée immédiatement » et « fiche de non-conformité ».', 'erreur', 6000);
       const { error } = await sb.from('adequations_session').upsert({

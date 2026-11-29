@@ -8,8 +8,8 @@ async function genererFicheNonConformite(engin, points, nc) {
   const { jsPDF } = window.jspdf, doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
   const centre = (S.referentiel.centres || []).find(c => c.id === s.centre_examen_id) || (S.referentiel.centres || [])[0] || {};
   const testeur = (typeof testeurDeLEpreuve === 'function' && nomFormateur(testeurDeLEpreuve())) || (S.profil ? `${S.profil.nom || ''} ${S.profil.prenom || ''}`.trim() : '');
-  const manquants = TOUS_POINTS_ADEQUATION.filter(k => !points[k]);
-  const libelleDe = k => { for (const g of GROUPES_ADEQUATION) { const p = g.points.find(x => x[0] === k); if (p) return { lib: p[1], groupe: g.titre }; } return { lib: k, groupe: '' }; };
+  const manquants = [...TOUS_POINTS_ADEQUATION, ...ADEQ_EXTRA.flatMap(g => g.points.map(p => p[0]))].filter(k => !points[k]);
+  const libelleDe = k => { for (const g of [...GROUPES_ADEQUATION, ...ADEQ_EXTRA]) { const p = g.points.find(x => x[0] === k); if (p) return { lib: p[1], groupe: g.titre }; } return { lib: k, groupe: '' }; };
   const maintenant = new Date();
   const dateHeure = maintenant.toLocaleDateString('fr-FR') + ' à ' + maintenant.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   const noir = () => doc.setTextColor(0, 0, 0), gris = () => doc.setTextColor(110, 110, 110);

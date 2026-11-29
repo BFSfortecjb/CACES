@@ -259,8 +259,8 @@ async function ouvrirFicheVisite(id, pourSession) {
       ${peutEcrire ? '<label>Ajouter des pièces (photos ou PDF) <input type="file" name="pieces" accept="image/*,application/pdf" multiple></label>' : ''}
       <label>Observations, non-conformités et actions correctives <input name="observations" value="${esc(visite.observations || '')}" ${dis}></label>
       <h4 class="titre-theme">Documents à signer avec le client</h4>
-      <p class="aide">Générés à partir de ce qui est saisi ci-dessus (même sans enregistrer). À imprimer, signer par les deux parties puis scanner dans « Pièces justificatives » ou « Charger un document ». Le plan de prévention reste à établir avec le client (son modèle ou le tien).</p>
-      <div class="vp-doc"><button type="button" id="vp-conv">📄 Convention de mise à disposition</button> <button type="button" id="vp-cr">📋 Compte-rendu de visite</button></div>
+      <p class="aide">Générés à partir de ce qui est saisi ci-dessus (même sans enregistrer). À imprimer, signer par les deux parties puis scanner dans « Pièces justificatives » ou « Charger un document ». Le plan de prévention est préchargé selon les catégories (EU/EE modifiables) ; si le client a son propre modèle, scanne-le.</p>
+      <div class="vp-doc"><button type="button" id="vp-conv">📄 Convention de mise à disposition</button> <button type="button" id="vp-cr">📋 Compte-rendu de visite</button> <button type="button" id="vp-pdp">🦺 Plan de prévention + inspection commune</button></div>
       <p id="bilan-visite" class="aide"></p>
       ${peutEcrire ? `<div class="pied-modale"><button type="button" onclick="fermerModale()">Fermer</button>
         <button type="submit" class="principal">Enregistrer</button></div>` : ''}
@@ -269,6 +269,7 @@ async function ouvrirFicheVisite(id, pourSession) {
   const f = $('#form-visite');
   const visiteCourante = () => ({ ...visite, client: f.client.value.trim(), date_visite: f.date_visite.value, contact_client: f.contact_client.value.trim(), adresse_site: f.adresse_site.value.trim(), categories: cats, points: { ...pts, _charges: chg }, surfaces: surf, observations: f.observations.value.trim(), conforme: false });
   $('#vp-conv').addEventListener('click', () => conventionVisiteDialogue(visiteCourante()));
+  $('#vp-pdp').addEventListener('click', () => planPreventionDialogue(visiteCourante(), l => { pts._pdp = l; toast('Plan de prévention généré. Enregistre la visite : le testeur retrouvera ses mesures dans l\'examen d\'adéquation.'); }));
   $('#vp-cr').addEventListener('click', () => dialogueSignaturesCr(visiteCourante()));
   const attente = {};   // fichiers choisis ou photographiés, envoyés à l'enregistrement : point -> File[]
   const evaluer = () => {
