@@ -82,6 +82,20 @@ Object.entries(SURF_489).forEach(([c, m2]) => {
 const exigenceCategorie = (ref, cat) => (EXIGENCES_SITE[ref] || {})[cat] || { surface: null, lignes: ['Voir l\'annexe 4 de la recommandation ' + ref] };
 
 /** La visite préalable de la session est-elle conforme ? (toujours vrai pour une session en centre de formation) */
+/** Points qui exigent un document : le document se charge (ou se prend en photo) sur place, ou se marque « transmis ultérieurement ». */
+const POINTS_AVEC_DOC = ['plan_prevention', 'ppsps', 'convention', 'assurance', 'autorisation_testeur', 'materiel_client'];
+const libPointVisite = k => { for (const g of POINTS_VISITE) { const p = g.points.find(x => x[0] === k); if (p) return p[1]; } return k; };
+/** Documents manquants (rien de joint, rien de promis) et documents à recevoir (« transmis ultérieurement », bloquant pour la formation). */
+function etatDocsVisite(pts, fichiers, extra = {}) {
+  const manquants = [], attente = [];
+  POINTS_AVEC_DOC.forEach(k => {
+    if (pts[k + '_nc'] || !(pts[k] || pts[k + '_plus_tard'])) return;
+    if ((fichiers || []).some(x => x.point === k) || (extra[k] || []).length) return;
+    (pts[k + '_plus_tard'] ? attente : manquants).push(k);
+  });
+  return { manquants, attente };
+}
+
 async function visitePrealableOk(session = S.session) {
   if (!session || session.lieu_type !== 'client') return true;
   if (!session.visite_id) return false;
@@ -91,9 +105,9 @@ async function visitePrealableOk(session = S.session) {
 
 async function statutVisiteHtml(session) {
   if (session.lieu_type !== 'client') return '';
-  const { data } = session.visite_id ? await sb.from('visites_prealables').select('conforme, date_visite, client').eq('id', session.visite_id).maybeSingle() : { data: null };
+  const { data } = session.visite_id ? await sb.from('visites_prealables').select('conforme, date_visite, client, points, fichiers').eq('id', session.visite_id).maybeSingle() : { data: null };
   const etat = data?.conforme ? ['ok', 'Repérage conforme' + (data.date_visite ? ' (' + dateFr(data.date_visite) + ')' : '')]
-    : data ? ['avertissement', 'Repérage incomplet / non conforme'] : ['ko', 'Aucun repérage rattaché — pratique bloquée'];
+    : data ? (() => { const d = etatDocsVisite(data.points || {}, data.fichiers); const n = d.attente.length + d.manquants.length; return n ? ['avertissement', `Repérage fait — ${n} document(s) à recevoir : pratique bloquée`] : ['avertissement', 'Repérage incomplet / non conforme']; })() : ['ko', 'Aucun repérage rattaché — pratique bloquée'];
   return `<span class="etat ${etat[0]}">${esc(etat[1])}</span>`;
 }
 
@@ -129,7 +143,7 @@ async function rendreReperages(zone) {
     ${(data || []).length ? `<table class="table"><thead><tr><th>Client</th><th>Site</th><th>Date</th><th>Catégories</th><th>État</th><th></th></tr></thead><tbody>
       ${data.map(v => `<tr><td>${esc(v.client) || '—'}</td><td>${esc(v.adresse_site) || '—'}</td><td>${v.date_visite ? dateFr(v.date_visite) : '—'}</td>
         <td>${(v.categories || []).map(c => esc(c.referentiel_code + ' ' + c.categorie_code)).join(', ') || '—'}</td>
-        <td><span class="etat ${v.conforme ? 'ok' : 'avertissement'}">${v.conforme ? 'Conforme' : 'Non conforme / incomplet'}</span></td>
+        <td><span class="etat ${v.conforme ? 'ok' : 'avertissement'}">${v.conforme ? 'Conforme' : (() => { const d = etatDocsVisite(v.points || {}, v.fichiers); return d.attente.length ? 'Documents à recevoir (' + d.attente.length + ')' : 'Non conforme / incomplet'; })()}</span></td>
         <td><button class="lien" onclick="ouvrirFicheVisite('${v.id}',false)">Ouvrir</button></td></tr>`).join('')}</tbody></table>`
       : '<p class="aide">Aucun repérage. Fais-en un avant de proposer des tests chez un client : il sera ensuite rattachable à la session.</p>'}</div>`;
 }
@@ -148,10 +162,15 @@ async function ouvrirFicheVisite(id, pourSession) {
   const libCat = (r, c) => (S.referentiel.categories.find(x => x.referentiel_code === r && x.code === c) || {}).libelle || '';
   const estCoche = (r, c) => cats.some(x => x.referentiel_code === r && x.categorie_code === c);
 
-  const ligne = (cle, libelle, aide, nc) => `<div class="adeq-ligne ${pts[cle] || pts[cle + '_nc'] ? 'ok' : ''}">
+  const ligne = (cle, libelle, aide, nc) => `<div class="adeq-ligne ${pts[cle] || pts[cle + '_nc'] ? 'ok' : pts[cle + '_plus_tard'] ? 'attente' : ''}">
       <label><input type="checkbox" data-p="${esc(cle)}" ${pts[cle] ? 'checked' : ''} ${dis}> <span>${esc(libelle)}</span></label>
       ${nc ? `<label class="case"><input type="checkbox" data-p="${esc(cle)}_nc" ${pts[cle + '_nc'] ? 'checked' : ''} ${dis}> non concerné</label>` : ''}
-      ${aide ? `<div class="aide">${esc(aide)}</div>` : ''}</div>`;
+      ${aide ? `<div class="aide">${esc(aide)}</div>` : ''}
+      ${POINTS_AVEC_DOC.includes(cle) ? `<div class="vp-doc">
+        ${(visite.fichiers || []).filter(x => x.point === cle).map(x => `<a href="${esc(x.lien)}" target="_blank" rel="noopener">📎 ${esc(x.nom || 'document')}</a>`).join(' ')}
+        ${peutEcrire ? `<button type="button" data-doc-add="${esc(cle)}" data-mode="file">📎 Charger un document</button> <button type="button" data-doc-add="${esc(cle)}" data-mode="photo">📷 Prendre en photo</button>
+        <label class="case"><input type="checkbox" data-pt="${esc(cle)}" ${pts[cle + '_plus_tard'] ? 'checked' : ''}> Document transmis ultérieurement</label>` : ''}
+        <span class="aide" data-doc-liste="${esc(cle)}"></span></div>` : ''}</div>`;
   const blocCategories = () => cats.map(c => {
     const ex = exigenceCategorie(c.referentiel_code, c.categorie_code), cle = c.referentiel_code + '|' + c.categorie_code;
     return `<fieldset><legend>${esc(c.referentiel_code)} ${esc(c.categorie_code)} <span class="aide">${esc(libCat(c.referentiel_code, c.categorie_code))}</span></legend>
@@ -184,9 +203,10 @@ async function ouvrirFicheVisite(id, pourSession) {
     </form>`);
 
   const f = $('#form-visite');
+  const attente = {};   // fichiers choisis ou photographiés, envoyés à l'enregistrement : point -> File[]
   const evaluer = () => {
     const manques = []; let tot = 0;
-    POINTS_VISITE.forEach(g => g.points.forEach(([k, l]) => { tot++; if (!pts[k] && !pts[k + '_nc']) manques.push(l); }));
+    POINTS_VISITE.forEach(g => g.points.forEach(([k, l]) => { tot++; if (!pts[k] && !pts[k + '_nc'] && !pts[k + '_plus_tard']) manques.push(l); }));
     tot++; if (!cats.length) manques.push('Au moins une catégorie visée');
     cats.forEach(c => {
       const ex = exigenceCategorie(c.referentiel_code, c.categorie_code), cle = c.referentiel_code + '|' + c.categorie_code;
@@ -198,11 +218,14 @@ async function ouvrirFicheVisite(id, pourSession) {
       }
       ex.lignes.forEach((l, i) => { tot++; if (!pts['cat:' + cle + ':' + i]) manques.push(`${cle} : ${l}`); });
     });
-    tot += 2; if (!(visite.fichiers || []).length && !(f.pieces?.files?.length)) manques.push('Au moins une pièce justificative');
-    if (!f.contact_client.value.trim()) manques.push('Personne rencontrée chez le client');
-    $('#bilan-visite').className = 'bilan-visite ' + (manques.length ? 'ko' : 'ok');
-    $('#bilan-visite').innerHTML = manques.length ? `<b>${tot - manques.length} / ${tot} validés</b> — ⚠ ${manques.length} point(s) restent à valider pour déclarer le site conforme.` : `<b>${tot} / ${tot} validés</b> — ✔ le site pourra être déclaré conforme à l’enregistrement.`;
-    return manques.length === 0;
+    tot++; if (!f.contact_client.value.trim()) manques.push('Personne rencontrée chez le client');
+    const dd = etatDocsVisite(pts, visite.fichiers, attente), lib = l => l.map(libPointVisite).map(x => x.split(' : ')[0].slice(0, 60)).join(' ; ');
+    $('#bilan-visite').className = 'bilan-visite ' + (manques.length || dd.manquants.length || dd.attente.length ? 'ko' : 'ok');
+    $('#bilan-visite').innerHTML = `<b>${tot - manques.length} / ${tot} validés</b>${manques.length ? ` — ⚠ ${manques.length} point(s) restent à valider.` : ' — ✔ tous les points sont validés.'}`
+      + (dd.manquants.length ? `<br>📎 Document à joindre, ou à cocher « transmis ultérieurement » : ${esc(lib(dd.manquants))}` : '')
+      + (dd.attente.length ? `<br>⏳ ${dd.attente.length} document(s) à recevoir (${esc(lib(dd.attente))}) : l'inspection peut se terminer, mais <b>la formation reste bloquée</b> tant qu'ils ne sont pas joints.` : '')
+      + (!manques.length && !dd.manquants.length && !dd.attente.length ? '<br>✔ le site pourra être déclaré conforme à l’enregistrement.' : '');
+    return manques.length === 0 && !dd.manquants.length && !dd.attente.length;
   };
   const brancher = zone => {
     $$('[data-p]', zone).forEach(i => i.addEventListener('change', () => { pts[i.dataset.p] = i.checked; i.closest('.adeq-ligne')?.classList.toggle('ok', i.checked); evaluer(); }));
@@ -215,6 +238,14 @@ async function ouvrirFicheVisite(id, pourSession) {
     if (i.checked) cats.push({ referentiel_code: r, categorie_code: c });
     $('#vp-exig').innerHTML = blocCategories(); brancher($('#vp-exig')); evaluer();
   }));
+  const majDoc = k => { const z = $(`[data-doc-liste="${k}"]`, f), n = (attente[k] || []).length; if (z) z.textContent = n ? `${n} fichier(s) prêt(s) à l'envoi : ${attente[k].map(x => x.name).join(', ')}` : ''; };
+  $$('[data-doc-add]', f).forEach(b => b.addEventListener('click', () => {
+    const k = b.dataset.docAdd, inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = 'image/*,application/pdf'; inp.multiple = true; if (b.dataset.mode === 'photo') inp.setAttribute('capture', 'environment');
+    inp.addEventListener('change', () => { (attente[k] = attente[k] || []).push(...inp.files); majDoc(k); evaluer(); });
+    inp.click(); }));
+  $$('[data-pt]', f).forEach(i => i.addEventListener('change', () => {
+    pts[i.dataset.pt + '_plus_tard'] = i.checked; const l = i.closest('.adeq-ligne'); if (l && !pts[i.dataset.pt]) l.classList.toggle('attente', i.checked); evaluer(); }));
   f.pieces?.addEventListener('change', evaluer); f.contact_client.addEventListener('input', evaluer);
   evaluer();
 
@@ -227,6 +258,12 @@ async function ouvrirFicheVisite(id, pourSession) {
         $('#bilan-visite').textContent = 'Envoi des pièces sur le Drive…';
         fichiers = fichiers.concat(await envoyerPhotosSurDrive(f.pieces, ['Repérages clients', f.client.value.trim() || 'Client'], 'visite'));
       }
+      for (const [k, fs] of Object.entries(attente)) {
+        if (!fs.length) continue;
+        $('#bilan-visite').textContent = 'Envoi des documents sur le Drive…';
+        const refs = await envoyerPhotosSurDrive({ files: fs }, ['Repérages clients', f.client.value.trim() || 'Client'], 'visite_' + k);
+        fichiers = fichiers.concat(refs.map(r => ({ ...r, point: k })));
+      }
       const ligneBase = {
         client: f.client.value.trim() || null, date_visite: f.date_visite.value || null, visiteur_id: S.profil.id,
         contact_client: f.contact_client.value.trim() || null, adresse_site: f.adresse_site.value.trim() || null, categories: cats,
@@ -235,7 +272,7 @@ async function ouvrirFicheVisite(id, pourSession) {
                      : await sb.from('visites_prealables').insert(ligneBase).select('id').single();
       if (rep.error) throw rep.error;
       if (s && s.visite_id !== rep.data.id) await modifierChampSession('visite_id', rep.data.id, 'repérage client');
-      toast(conforme ? 'Repérage enregistré : site conforme' : 'Repérage enregistré : site NON conforme pour l’instant', conforme ? undefined : 'erreur', 6000);
+      toast(conforme ? 'Repérage enregistré : site conforme' : etatDocsVisite(pts, fichiers).attente.length ? 'Repérage enregistré : documents à recevoir — formation bloquée jusque-là' : 'Repérage enregistré : site NON conforme pour l’instant', conforme ? undefined : 'erreur', 6000);
       fermerModale();
       if (s) rendreDetailSession($('#contenu')); else rendreReperages($('#reperages'));
     } catch (e) { erreurSupabase('Enregistrement du repérage', e); }
