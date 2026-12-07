@@ -993,3 +993,26 @@ details.doc-cat[open]>summary::before{content:'▾ '}
 #pastille-hl{position:fixed;top:8px;right:8px;z-index:10001;border:0;border-radius:18px;padding:7px 14px;font-size:13px;font-weight:700;color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.3);width:auto;height:auto;cursor:pointer}
 #pastille-hl.hors{background:#b45309}
 #pastille-hl.sync{background:#2B5F93}
+
+/* ===== Ergonomie (règles communes BFS du 07/12/2026) : E1 zones tactiles, E5 texte 16 px, E28 focus, E30 fenêtres ===== */
+input, select, textarea { font-size: 16px; }
+.formulaire input, .formulaire select, .formulaire textarea, .connexion input { font-size: 16px; }
+.txt-fermer { font-size: 13px; font-weight: 500; }
+.modale:focus { outline: none; }
+button:focus-visible, a:focus-visible, summary:focus-visible, [role=button]:focus-visible, .onglets button:focus-visible {
+  outline: 3px solid var(--noir); outline-offset: 2px; }
+.formulaire input:focus-visible, .formulaire select:focus-visible, .formulaire textarea:focus-visible, .connexion input:focus-visible {
+  outline: 3px solid var(--noir); outline-offset: 1px; border-color: var(--noir); }
+html { scroll-padding-top: 90px; }
+/* Écrans tactiles (téléphone, tablette) : zones de 44 px, texte de 16 px, 8 px d'écart */
+@media (pointer: coarse) {
+  button, .bouton-fichier, select, .formulaire input[type=text], .formulaire input[type=email], .formulaire input[type=number], .formulaire input[type=date], .formulaire input[type=password] { min-height: 44px; }
+  button.icone { min-width: 44px; min-height: 44px; padding: 10px; }
+  button.lien { min-height: 44px; padding: 10px 6px; }
+  label.case { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; }
+  label.case input { width: 22px; height: 22px; }
+  button { touch-action: manipulation; }
+  td button, td .bouton-fichier { margin: 2px 4px 2px 0; }
+}
+@media (max-width: 1100px) { body { font-size: 16px; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }

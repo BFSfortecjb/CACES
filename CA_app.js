@@ -203,18 +203,39 @@ function retour(ecran) { S.ecran = ecran; ecranFormateur($('#ecran')); }
 
 /* ------------------------- modale générique ------------------------ */
 function ouvrirModale(titre, contenuHtml, opts = {}) {
+  const ouvreur = document.activeElement;   // le focus y retourne à la fermeture (ergonomie E30)
   fermerModale();
   const d = document.createElement('div');
   d.className = 'modale-fond';
   d.id = 'modale';
-  d.innerHTML = `<div class="modale${opts.large ? ' modale-large' : ''}">
+  d.innerHTML = `<div class="modale${opts.large ? ' modale-large' : ''}" role="dialog" aria-modal="true" aria-label="${esc(titre)}" tabindex="-1">
     <div class="entete-modale"><h3>${esc(titre)}</h3>
-      <button class="icone" onclick="fermerModale()" title="Fermer">✕</button></div>
+      <button class="icone" onclick="fermerModale()" aria-label="Fermer la fenêtre" title="Fermer">✕ <span class="txt-fermer">Fermer</span></button></div>
     <div class="corps-modale">${contenuHtml}</div></div>`;
   if (!opts.verrou) d.addEventListener('click', e => { if (e.target === d) fermerModale(); });
+  // Échap ferme ; Tab reste à l'intérieur de la fenêtre
+  d.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !opts.verrou) { e.stopPropagation(); fermerModale(); return; }
+    if (e.key !== 'Tab') return;
+    const f = Array.from(d.querySelectorAll('button, [href], input:not([type=hidden]), select, textarea, [tabindex]:not([tabindex="-1"])')).filter(x => !x.disabled && x.offsetParent !== null);
+    if (!f.length) return;
+    const premier = f[0], dernier = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === premier) { e.preventDefault(); dernier.focus(); }
+    else if (!e.shiftKey && document.activeElement === dernier) { e.preventDefault(); premier.focus(); }
+  });
   document.body.appendChild(d);
+  d._ouvreur = ouvreur;
+  const boite = d.querySelector('.modale');
+  const premierChamp = d.querySelector('.corps-modale input:not([type=hidden]):not([disabled]), .corps-modale select, .corps-modale textarea');
+  (premierChamp && !/^(date|file)$/.test(premierChamp.type || '') ? premierChamp : boite).focus({ preventScroll: true });
 }
-function fermerModale() { document.getElementById('modale')?.remove(); }
+function fermerModale() {
+  const d = document.getElementById('modale');
+  if (!d) return;
+  const ouvreur = d._ouvreur;
+  d.remove();
+  try { if (ouvreur && ouvreur.isConnected && typeof ouvreur.focus === 'function') ouvreur.focus({ preventScroll: true }); } catch (_e) { /* ignoré */ }
+}
 
 
 /* ====================== 3. Nouveau mot de passe (lien « mot de passe oublié ») ====================== */
